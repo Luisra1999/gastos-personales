@@ -12,7 +12,7 @@ run_worker_first = ["/api/*"]
 [[d1_databases]]
 binding = "DB"
 database_name = "gastos"
-database_id = "PENDIENTE"
+database_id = "a4aae664-890e-4b32-9bff-00d4b8336ca5"
 
 [observability]
 enabled = true
