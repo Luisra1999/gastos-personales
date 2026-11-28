@@ -386,6 +386,24 @@ function pintar() {
   pintarLista();
 }
 
+// Mismo criterio que el servidor (src/logic.js): "85.432" = 85 mil; la coma es decimal.
+function parsearMonto(entrada) {
+  let t = String(entrada ?? '').trim().replace(/[\s$€]|Bs\.?/gi, '');
+  if (!t) return NaN;
+  const ultPunto = t.lastIndexOf('.');
+  const ultComa = t.lastIndexOf(',');
+  if (ultPunto >= 0 && ultComa >= 0) {
+    t = ultComa > ultPunto ? t.replace(/\./g, '').replace(',', '.') : t.replace(/,/g, '');
+  } else if (ultComa >= 0) {
+    const partes = t.split(',');
+    t = partes.length > 2 || (partes.length === 2 && partes[1].length === 3 && partes[0] !== '0') ? t.replace(/,/g, '') : t.replace(',', '.');
+  } else if (ultPunto >= 0) {
+    const partes = t.split('.');
+    if (partes.length > 2 || (partes[1].length === 3 && partes[0] !== '0')) t = t.replace(/\./g, '');
+  }
+  return /^-?\d+(\.\d+)?$/.test(t) ? Number(t) : NaN;
+}
+
 // ---------- Formulario ----------
 const form = $('#form-gasto');
 
@@ -406,14 +424,19 @@ function llenarCategorias(tipo, seleccion) {
 form.querySelectorAll('input[name="tipo"]').forEach((r) => r.addEventListener('change', () => llenarCategorias(tipoForm())));
 
 function pintarEquivalente() {
-  const monto = Number(form.monto.value);
+  const monto = parsearMonto(form.monto.value);
   const el = $('#equivalente');
-  if (!monto || !estado.tasa) { el.textContent = ''; return; }
+  form.monto.setCustomValidity(form.monto.value && !(monto > 0) ? 'Escribe un monto válido, por ejemplo 85.432 o 12,50' : '');
+  if (!(monto > 0)) { el.textContent = ''; return; }
+  const simbolo = form.moneda.value === 'USD' ? '$' : 'Bs. ';
+  const leido = `Se guardará como ${simbolo}${fmt(monto)}`;
+  if (!estado.tasa) { el.textContent = leido; return; }
   const enBs = form.moneda.value === 'USD' ? monto * estado.tasa : monto;
   const enUsd = form.moneda.value === 'USD' ? monto : monto / estado.tasa;
-  el.textContent = form.moneda.value === 'USD'
+  const equiv = form.moneda.value === 'USD'
     ? `≈ Bs. ${fmt(enBs)}${estado.euro ? ` · €${fmt(enBs / estado.euro)}` : ''}`
     : `≈ $${fmt(enUsd)}${estado.euro ? ` · €${fmt(enBs / estado.euro)}` : ''}`;
+  el.textContent = `${leido} (${equiv})`;
 }
 form.monto.addEventListener('input', pintarEquivalente);
 form.moneda.addEventListener('change', pintarEquivalente);
@@ -437,7 +460,7 @@ function editar(g) {
   form.querySelector(`input[name="tipo"][value="${tipoDe(g)}"]`).checked = true;
   llenarCategorias(tipoDe(g), g.categoria);
   form.descripcion.value = g.descripcion;
-  form.monto.value = g.monto;
+  form.monto.value = fmt(g.monto);
   form.moneda.value = g.moneda;
   form.metodo_pago.value = g.metodo_pago;
   form.fecha.value = g.fecha;

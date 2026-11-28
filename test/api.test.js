@@ -6,6 +6,7 @@ import { abrirDb } from '../src/db.js';
 import { crearServicioTasa } from '../src/tasa.js';
 import { crearAuth } from '../src/auth.js';
 import { crearApp, hoyEn, validarGasto, convertir } from '../src/app.js';
+import { parsearMonto } from '../src/logic.js';
 
 const publicDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const TASA = 500;
@@ -160,4 +161,20 @@ test('migra bases de datos antiguas sin columna tipo', async () => {
   const s = abrirDb(ruta);
   assert.equal(s.listar()[0].tipo, 'egreso');
   s.cerrar();
+});
+
+test('entiende montos en formato venezolano', () => {
+  const casos = { '85.432': 85432, '85.432,50': 85432.5, '1.250.000': 1250000, '12,5': 12.5, '12,50': 12.5, '10.5': 10.5,
+    '1,250.75': 1250.75, '0.125': 0.125, '3': 3, 'Bs. 2.500': 2500, '$ 40': 40, '85,432': 85432, abc: NaN, '': NaN };
+  for (const [entrada, esperado] of Object.entries(casos)) {
+    const r = parsearMonto(entrada);
+    if (Number.isNaN(esperado)) assert.ok(Number.isNaN(r), entrada);
+    else assert.equal(r, esperado, entrada);
+  }
+});
+
+test('guarda 85.432 bolívares como 85 mil', async () => {
+  const g = await (await post('/api/gastos', { tipo: 'ingreso', descripcion: 'Quincena', monto: '85.432', moneda: 'VES', categoria: 'Sueldo' })).json();
+  assert.equal(g.monto, 85432);
+  assert.equal(g.monto_usd, Math.round((85432 / TASA) * 100) / 100);
 });

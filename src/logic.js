@@ -61,11 +61,34 @@ export function hoyEn(zona = 'America/Caracas') {
   return new Intl.DateTimeFormat('en-CA', { timeZone: zona, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 }
 
+// Interpreta montos escritos al estilo venezolano o internacional:
+//   "85.432" -> 85432   (punto seguido de 3 dígitos = separador de miles)
+//   "1.250.000,50" -> 1250000.5
+//   "12,5" -> 12.5      "10.5" -> 10.5      "1,250.75" -> 1250.75
+export function parsearMonto(entrada) {
+  if (typeof entrada === 'number') return entrada;
+  let t = String(entrada ?? '').trim().replace(/[\s$€]|Bs\.?/gi, '');
+  if (!t) return NaN;
+  const ultPunto = t.lastIndexOf('.');
+  const ultComa = t.lastIndexOf(',');
+  if (ultPunto >= 0 && ultComa >= 0) {
+    // El separador que aparece de último es el decimal
+    t = ultComa > ultPunto ? t.replace(/\./g, '').replace(',', '.') : t.replace(/,/g, '');
+  } else if (ultComa >= 0) {
+    const partes = t.split(',');
+    t = partes.length > 2 || (partes.length === 2 && partes[1].length === 3 && partes[0] !== '0') ? t.replace(/,/g, '') : t.replace(',', '.');
+  } else if (ultPunto >= 0) {
+    const partes = t.split('.');
+    if (partes.length > 2 || (partes[1].length === 3 && partes[0] !== '0')) t = t.replace(/\./g, '');
+  }
+  return /^-?\d+(\.\d+)?$/.test(t) ? Number(t) : NaN;
+}
+
 export function validarGasto(b, hoy) {
   const errores = [];
   const tipo = TIPOS.includes(b.tipo) ? b.tipo : 'egreso';
   const descripcion = String(b.descripcion ?? '').trim().slice(0, 200);
-  const monto = r2(Number(String(b.monto ?? '').replace(',', '.')));
+  const monto = r2(parsearMonto(b.monto));
   const moneda = MONEDAS.includes(b.moneda) ? b.moneda : null;
   const cats = CATEGORIAS_POR_TIPO[tipo];
   const categoria = cats.includes(b.categoria) ? b.categoria : cats[cats.length - 1];
