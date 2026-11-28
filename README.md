@@ -23,8 +23,8 @@ node -v
 ## Ejecutar en tu PC
 
 ```bash
-git clone https://github.com/<tu-usuario>/gastos-bcv.git
-cd gastos-bcv
+git clone https://github.com/Luisra1999/gastos-personales.git
+cd gastos-personales
 npm start
 ```
 
@@ -63,7 +63,7 @@ Para usarla desde tu teléfono y tu PC con los mismos datos, súbela a un servic
 
 ### Railway (recomendado)
 
-1. Entra a [railway.com](https://railway.com) con tu cuenta de GitHub → **New Project → Deploy from GitHub repo** → elige `gastos-bcv`. Detecta el `Dockerfile` solo.
+1. Entra a [railway.com](https://railway.com) con tu cuenta de GitHub → **New Project → Deploy from GitHub repo** → elige `gastos-personales`. Detecta el `Dockerfile` solo.
 2. En el servicio: **Settings → Volumes → Add Volume** con mount path `/app/data`.
 3. En **Variables** agrega `APP_PASSWORD` (tu contraseña) y `SESSION_SECRET` (un texto largo aleatorio).
 4. En **Settings → Networking → Generate Domain** obtienes tu enlace.
