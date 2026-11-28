@@ -101,19 +101,27 @@ input:focus, select:focus { outline: 2px solid var(--verde); outline-offset: -1p
 
 .cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)) minmax(0, .9fr); gap: 6px; }
 .cal-dow { font-size: .72rem; color: var(--muted); text-align: center; padding-bottom: 2px; font-weight: 600; }
-.cal-dia, .cal-sem { border-radius: 10px; min-height: 74px; padding: 6px 7px; display: flex; flex-direction: column; font-variant-numeric: tabular-nums; }
-.cal-dia { border: 1px solid var(--borde); background: var(--superficie); cursor: pointer; text-align: left; font: inherit; color: var(--texto); position: relative; }
+.cal-dia, .cal-sem { border-radius: 10px; min-height: 96px; font-variant-numeric: tabular-nums; }
+.cal-dia { border: 1px solid var(--borde); background: var(--superficie); cursor: pointer; text-align: left; font: inherit; color: var(--texto);
+  display: grid; grid-template-rows: auto 1fr 1fr; gap: 3px; padding: 5px; overflow: hidden; }
 .cal-dia:hover { border-color: #94a3b8; }
 .cal-dia:focus-visible { outline: 2px solid var(--verde); }
 .cal-dia.vacio { visibility: hidden; }
 .cal-dia.hoy .cal-num { background: var(--verde); color: #fff; border-radius: 99px; padding: 0 6px; }
 .cal-dia.sel { outline: 2px solid var(--texto); outline-offset: 1px; }
-.cal-num { font-size: .75rem; color: var(--muted); align-self: flex-start; }
-.cal-monto { margin-top: auto; font-size: .82rem; font-weight: 700; white-space: nowrap; }
-.cal-ing { font-size: .7rem; color: var(--positivo); font-weight: 600; }
-.cal-cant { font-size: .66rem; color: var(--muted); }
-.cal-sem { background: var(--fondo); align-items: center; justify-content: center; text-align: center; gap: 1px; }
-.cal-sem .cal-num { align-self: center; }
+.cal-num { font-size: .75rem; color: var(--muted); justify-self: start; line-height: 1.4; }
+.cal-franja { border-radius: 6px; font-size: .82rem; font-weight: 700; display: flex; flex-direction: column; align-items: center; justify-content: center; white-space: nowrap; min-height: 30px; line-height: 1.1; color: var(--texto); padding: 2px 0; }
+.cal-franja small { font-size: .6rem; font-weight: 500; color: #475569; }
+.cal-franja.vacia { background: transparent; }
+.cal-dia.con-datos .cal-franja.vacia { background: repeating-linear-gradient(135deg, transparent 0 4px, #f1f5f9 4px 5px); }
+.cal-sem { background: var(--fondo); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 6px 4px; }
+.cal-sem-fila { display: flex; flex-direction: column; align-items: center; font-size: .8rem; font-weight: 700; line-height: 1.15; }
+.cal-sem-fila small { font-size: .6rem; font-weight: 500; color: var(--muted); }
+.cal-totales { display: flex; gap: 14px; font-size: .85rem; color: var(--muted); flex-wrap: wrap; justify-content: flex-end; }
+.cal-tot { display: inline-flex; align-items: center; gap: 6px; }
+.cal-tot strong { color: var(--texto); }
+.nota .dot { width: 8px; height: 8px; vertical-align: middle; }
+.tooltip .dot { width: 8px; height: 8px; }
 
 .cat-resumen { margin: -4px 0 14px; font-size: .9rem; color: var(--muted); }
 .cat-resumen strong { color: var(--texto); }
@@ -192,9 +200,9 @@ tr:last-child td { border-bottom: 0; }
   .acciones-top { width: 100%; margin-left: 0; justify-content: flex-end; }
   .cal { gap: 3px; grid-template-columns: repeat(7, minmax(0, 1fr)); }
   .cal-sem, .cal-dow.sem { display: none; }
-  .cal-dia { min-height: 54px; padding: 4px; }
-  .cal-monto { font-size: .68rem; }
-  .cal-ing, .cal-cant { display: none; }
+  .cal-dia { min-height: 66px; padding: 3px; gap: 2px; }
+  .cal-franja { font-size: .62rem; min-height: 18px; border-radius: 4px; padding: 0; }
+  .cal-franja small { display: none; }
 
   /* Lista de movimientos como tarjetas en el teléfono */
   .tabla-wrap { overflow: visible; }

@@ -65,12 +65,12 @@
         <span id="stat-balance-bs" class="muted"></span>
       </div>
       <div class="card stat">
-        <span class="stat-label"><i class="dot dot-ing"></i>Ingresos</span>
+        <span class="stat-label"><i class="dot dot-ing"></i>Ganaste</span>
         <strong id="stat-ingresos">$0,00</strong>
         <span id="stat-ingresos-sub" class="muted"></span>
       </div>
       <div class="card stat">
-        <span class="stat-label"><i class="dot dot-egr"></i>Egresos</span>
+        <span class="stat-label"><i class="dot dot-egr"></i>Gastaste</span>
         <strong id="stat-egresos">$0,00</strong>
         <span id="stat-egresos-sub" class="muted"></span>
       </div>
@@ -119,11 +119,11 @@
     <section class="grid-main">
       <div class="card">
         <div class="card-head">
-          <h2>Calendario de gastos</h2>
-          <span class="muted" id="cal-total"></span>
+          <h2>Calendario</h2>
+          <span class="cal-totales" id="cal-total"></span>
         </div>
         <div class="cal" id="calendario" role="grid" aria-label="Gastos por día"></div>
-        <p class="nota">Cada día muestra lo que gastaste; mientras más intenso el color, más gastaste. Toca un día para ver el detalle.</p>
+        <p class="nota"><i class="dot dot-ing"></i> Lo que ganaste arriba · <i class="dot dot-egr"></i> lo que gastaste abajo. Mientras más intenso el color, mayor el monto. Toca un día para ver el detalle.</p>
       </div>
 
       <div class="card">
@@ -138,10 +138,10 @@
     <!-- Tendencia -->
     <section class="card">
       <div class="card-head">
-        <h2>Ingresos vs egresos · últimos 6 meses</h2>
+        <h2>Ganaste vs gastaste · últimos 6 meses</h2>
         <div class="leyenda">
-          <span><i class="dot dot-ing"></i>Ingresos</span>
-          <span><i class="dot dot-egr"></i>Egresos</span>
+          <span><i class="dot dot-ing"></i>Ganaste</span>
+          <span><i class="dot dot-egr"></i>Gastaste</span>
         </div>
       </div>
       <div id="tendencia" class="tendencia"></div>

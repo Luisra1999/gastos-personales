@@ -141,43 +141,65 @@ function pintarResumen() {
   const elBal = $('#stat-balance');
   elBal.textContent = conSigno(bal);
   elBal.className = bal > 0 ? 'pos' : bal < 0 ? 'neg' : '';
-  $('#stat-balance-bs').textContent = ing || egr ? `${bs(bal)}${estado.euro ? ` · €${fmt((Math.abs(bal) * estado.tasa) / estado.euro)}` : ''}` : 'Sin movimientos este mes';
+  $('#stat-balance-bs').textContent = ing || egr
+    ? `Ganaste ${usd(ing)} y gastaste ${usd(egr)} · ${bal >= 0 ? 'te quedan' : 'te faltan'} ${bs(bal)}`
+    : 'Sin movimientos este mes';
   $('#stat-ingresos').textContent = usd(ing);
   $('#stat-ingresos-sub').textContent = bs(ing);
   $('#stat-egresos').textContent = usd(egr);
-  $('#stat-egresos-sub').textContent = ing ? `${fmt((egr / ing) * 100, 0)}% de tus ingresos` : bs(egr);
+  $('#stat-egresos-sub').textContent = ing ? `${fmt((egr / ing) * 100, 0)}% de lo que ganaste` : bs(egr);
   $('#stat-hoy').textContent = usd(hoy);
   $('#stat-hoy-bs').textContent = bs(hoy);
 }
 
 // ---------- Calendario ----------
+// Cada día se divide en dos franjas: ingresos (arriba) y gastos (abajo).
+// La intensidad del color de cada franja indica cuánto, comparado con el día de más movimiento del mes.
+function franja(clase, palabra, valor, max, rgb) {
+  if (!(valor > 0)) return `<span class="cal-franja ${clase} vacia"></span>`;
+  const alfa = 0.12 + 0.5 * (max ? valor / max : 0);
+  return `<span class="cal-franja ${clase}" style="background:rgba(${rgb}, ${alfa.toFixed(2)})"><small>${palabra}</small> ${usdCal(valor)}</span>`;
+}
+
 function pintarCalendario() {
   const cont = $('#calendario');
   cont.innerHTML = '';
   const [a, m] = estado.mes.split('-').map(Number);
   const primerDia = new Date(a, m - 1, 1).getDay();
   const diasMes = new Date(a, m, 0).getDate();
+  const RGB_ING = '0, 184, 148';
+  const RGB_EGR = '244, 114, 48';
 
   // Totales por día
   const porDia = {};
   for (const g of delMes()) {
-    const d = (porDia[g.fecha] ||= { egr: 0, ing: 0, n: 0, cats: {} });
+    const d = (porDia[g.fecha] ||= { egr: 0, ing: 0, n: 0, cats: {}, fuentes: {} });
     d.n++;
-    if (tipoDe(g) === 'ingreso') d.ing += g.monto_usd;
-    else {
+    if (tipoDe(g) === 'ingreso') {
+      d.ing += g.monto_usd;
+      d.fuentes[g.categoria] = (d.fuentes[g.categoria] || 0) + g.monto_usd;
+    } else {
       d.egr += g.monto_usd;
       d.cats[g.categoria] = (d.cats[g.categoria] || 0) + g.monto_usd;
     }
   }
-  const maxEgr = Math.max(0, ...Object.values(porDia).map((d) => d.egr));
-  const totalMes = Object.values(porDia).reduce((s, d) => s + d.egr, 0);
-  $('#cal-total').innerHTML = totalMes ? `Gastado en el mes: <strong class="neg">${usd(totalMes)}</strong>` : '';
+  const dias = Object.values(porDia);
+  const maxEgr = Math.max(0, ...dias.map((d) => d.egr));
+  const maxIng = Math.max(0, ...dias.map((d) => d.ing));
+  const totEgr = dias.reduce((s, d) => s + d.egr, 0);
+  const totIng = dias.reduce((s, d) => s + d.ing, 0);
+  const balMes = totIng - totEgr;
+  $('#cal-total').innerHTML = totEgr || totIng
+    ? `<span class="cal-tot"><i class="dot dot-ing"></i>Ganaste <strong>${usd(totIng)}</strong></span>` +
+      `<span class="cal-tot"><i class="dot dot-egr"></i>Gastaste <strong>${usd(totEgr)}</strong></span>` +
+      `<span class="cal-tot">Balance <strong class="${balMes >= 0 ? 'pos' : 'neg'}">${conSigno(balMes)}</strong></span>`
+    : '';
 
   for (const d of DIAS) cont.insertAdjacentHTML('beforeend', `<div class="cal-dow">${d}</div>`);
   cont.insertAdjacentHTML('beforeend', '<div class="cal-dow sem">Semana</div>');
 
   const totalCeldas = Math.ceil((primerDia + diasMes) / 7) * 7;
-  let semana = { egr: 0, dias: 0 };
+  let semana = { egr: 0, ing: 0 };
   let numSemana = 1;
   for (let i = 0; i < totalCeldas; i++) {
     const dia = i - primerDia + 1;
@@ -185,31 +207,26 @@ function pintarCalendario() {
       cont.insertAdjacentHTML('beforeend', '<div class="cal-dia vacio" aria-hidden="true"></div>');
     } else {
       const fecha = `${estado.mes}-${String(dia).padStart(2, '0')}`;
-      const info = porDia[fecha];
+      const info = porDia[fecha] || { egr: 0, ing: 0, n: 0, cats: {}, fuentes: {} };
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'cal-dia';
       if (fecha === estado.hoy) btn.classList.add('hoy');
       if (fecha === estado.dia) btn.classList.add('sel');
-      btn.innerHTML = `<span class="cal-num">${dia}</span>`;
-      let etiqueta = fechaLarga(fecha);
-      if (info) {
-        if (info.egr > 0) {
-          const alfa = 0.1 + 0.45 * (maxEgr ? info.egr / maxEgr : 0);
-          btn.style.background = `rgba(var(--egr-rgb), ${alfa.toFixed(2)})`;
-          btn.style.borderColor = `rgba(var(--egr-rgb), ${(alfa + 0.15).toFixed(2)})`;
-          btn.insertAdjacentHTML('beforeend', `<span class="cal-monto">−${usdCal(info.egr)}</span>`);
-          semana.egr += info.egr;
-          semana.dias++;
-        }
-        if (info.ing > 0) btn.insertAdjacentHTML('beforeend', `<span class="cal-ing">+${usdCal(info.ing)}</span>`);
-        btn.insertAdjacentHTML('beforeend', `<span class="cal-cant">${info.n} mov.</span>`);
-        etiqueta += `: gastaste ${usd(info.egr)}${info.ing ? `, ingresaste ${usd(info.ing)}` : ''}`;
+      if (info.n) btn.classList.add('con-datos');
+      btn.innerHTML = `<span class="cal-num">${dia}</span>` +
+        franja('ing', 'Ganaste', info.ing, maxIng, RGB_ING) + franja('egr', 'Gastaste', info.egr, maxEgr, RGB_EGR);
+      semana.egr += info.egr;
+      semana.ing += info.ing;
 
-        const cats = Object.entries(info.cats).sort((x, y) => y[1] - x[1]);
-        const html = `<strong>${esc(fechaLarga(fecha))}</strong><br>` +
-          (cats.length ? cats.map(([c, v]) => `${esc(c)}: <b>${usd(v)}</b>`).join('<br>') : 'Sin gastos') +
-          (info.ing ? `<br>Ingresos: <b>${usd(info.ing)}</b>` : '');
+      let etiqueta = fechaLarga(fecha);
+      if (info.n) {
+        etiqueta += `: ganaste ${usd(info.ing)}, gastaste ${usd(info.egr)}`;
+        const lista = (obj) => Object.entries(obj).sort((x, y) => y[1] - x[1]).map(([c, v]) => `&nbsp;&nbsp;${esc(c)}: <b>${usd(v)}</b>`).join('<br>');
+        const html = `<strong>${esc(fechaLarga(fecha))}</strong>` +
+          (info.ing ? `<br><i class="dot dot-ing"></i> Ganaste <b>${usd(info.ing)}</b><br>${lista(info.fuentes)}` : '') +
+          (info.egr ? `<br><i class="dot dot-egr"></i> Gastaste <b>${usd(info.egr)}</b><br>${lista(info.cats)}` : '') +
+          `<br>Balance del día: <b>${conSigno(info.ing - info.egr)}</b>`;
         btn.addEventListener('mousemove', (e) => mostrarTip(e, html));
         btn.addEventListener('mouseleave', ocultarTip);
       }
@@ -223,9 +240,9 @@ function pintarCalendario() {
     }
     if (i % 7 === 6) {
       cont.insertAdjacentHTML('beforeend', `<div class="cal-sem"><span class="cal-num">Sem. ${numSemana}</span>` +
-        `<span class="cal-monto ${semana.egr ? 'neg' : ''}">${semana.egr ? '−' + usdCal(semana.egr) : '$0'}</span>` +
-        `<span class="cal-cant">${semana.dias} ${semana.dias === 1 ? 'día' : 'días'}</span></div>`);
-      semana = { egr: 0, dias: 0 };
+        `<span class="cal-sem-fila"><small>Ganaste</small> ${semana.ing ? usdCal(semana.ing) : '$0'}</span>` +
+        `<span class="cal-sem-fila"><small>Gastaste</small> ${semana.egr ? usdCal(semana.egr) : '$0'}</span></div>`);
+      semana = { egr: 0, ing: 0 };
       numSemana++;
     }
   }
@@ -323,7 +340,7 @@ function pintarTendencia() {
     const d = datos[Number(r.dataset.i)];
     const bal = d.ing - d.egr;
     const html = `<strong style="text-transform:capitalize">${nombreMes(d.m)}</strong><br>` +
-      `Ingresos: <b>${usd(d.ing)}</b><br>Egresos: <b>${usd(d.egr)}</b><br>Balance: <b>${conSigno(bal)}</b>`;
+      `Ganaste: <b>${usd(d.ing)}</b><br>Gastaste: <b>${usd(d.egr)}</b><br>Balance: <b>${conSigno(bal)}</b>`;
     r.addEventListener('mousemove', (e) => mostrarTip(e, html));
     r.addEventListener('mouseleave', ocultarTip);
     r.addEventListener('click', () => { estado.mes = d.m; estado.dia = null; pintar(); });
@@ -356,9 +373,8 @@ function pintarLista() {
     tr.querySelector('.desc').textContent = g.descripcion;
     tr.querySelector('.sub').textContent = g.metodo_pago;
     tr.querySelector('.cat').textContent = g.categoria;
-    const signo = ing ? '+' : '−';
-    tr.querySelector('.monto').textContent = `${signo}${g.moneda === 'VES' ? 'Bs. ' : '$'}${fmt(g.monto)}`;
-    tr.querySelector('.usd').textContent = `${signo}$${fmt(g.monto_usd)}`;
+    tr.querySelector('.monto').textContent = `${g.moneda === 'VES' ? 'Bs. ' : '$'}${fmt(g.monto)}`;
+    tr.querySelector('.usd').textContent = `$${fmt(g.monto_usd)}`;
     tr.querySelector('.bs').textContent = fmt(g.monto_bs);
     const acc = tr.querySelector('.fila-acciones');
     if (g.facturas?.length) {
