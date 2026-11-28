@@ -156,6 +156,7 @@ tr:last-child td { border-bottom: 0; }
 .icono.borrar:hover { color: var(--rojo); }
 .clip { font-size: .8rem; color: var(--verde); background: #ecfdf5; border-radius: 99px; padding: 1px 8px; border: 0; cursor: pointer; }
 .vacio { padding: 12px 0 0; }
+#equivalente.alerta { color: #92400e; background: #fef3c7; padding: 6px 10px; border-radius: 8px; font-weight: 600; }
 
 /* Visor de facturas */
 .visor { border: 0; border-radius: var(--radio); padding: 0; width: min(760px, 94vw); max-height: 90vh; box-shadow: 0 20px 60px rgba(15, 23, 42, .3); }
@@ -194,4 +195,22 @@ tr:last-child td { border-bottom: 0; }
   .cal-dia { min-height: 54px; padding: 4px; }
   .cal-monto { font-size: .68rem; }
   .cal-ing, .cal-cant { display: none; }
+
+  /* Lista de movimientos como tarjetas en el teléfono */
+  .tabla-wrap { overflow: visible; }
+  table thead { display: none; }
+  table, tbody { display: block; }
+  #lista tr { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; padding: 12px 0; border-bottom: 1px solid var(--borde); }
+  #lista tr:last-child { border-bottom: 0; }
+  #lista td { border: 0; padding: 0; }
+  #lista .c-desc { grid-column: 1; grid-row: 1; font-weight: 600; }
+  #lista .c-monto { grid-column: 2; grid-row: 1; font-weight: 700; font-size: 1rem; }
+  #lista .c-cat { grid-column: 1; grid-row: 2; font-size: .82rem; }
+  #lista .c-usd { grid-column: 2; grid-row: 2; font-size: .82rem; }
+  #lista .c-fecha { grid-column: 1; grid-row: 3; text-align: left; font-size: .75rem; color: var(--muted); }
+  #lista .c-bs { grid-column: 2; grid-row: 3; font-size: .75rem; color: var(--muted); }
+  #lista .c-bs::before { content: 'Bs. '; }
+  #lista .fila-acciones { grid-column: 1 / -1; grid-row: 4; text-align: left; margin-top: 4px; }
+  #lista .desc { font-weight: 600; }
+  #lista .sub { font-weight: 400; }
 }

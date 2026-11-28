@@ -345,12 +345,12 @@ function pintarLista() {
     const ing = tipoDe(g) === 'ingreso';
     const tr = document.createElement('tr');
     tr.innerHTML = `
-      <td class="num"></td>
-      <td><div class="desc"></div><div class="sub"></div></td>
-      <td><span class="tag ${ing ? 'tag-ing' : 'tag-egr'}">${ing ? 'Ingreso' : 'Egreso'}</span><span class="cat"></span></td>
-      <td class="num monto ${ing ? 'pos' : ''}"></td>
-      <td class="num usd ${ing ? 'pos' : ''}"></td>
-      <td class="num bs"></td>
+      <td class="num c-fecha"></td>
+      <td class="c-desc"><div class="desc"></div><div class="sub"></div></td>
+      <td class="c-cat"><span class="tag ${ing ? 'tag-ing' : 'tag-egr'}">${ing ? 'Ingreso' : 'Egreso'}</span><span class="cat"></span></td>
+      <td class="num monto c-monto ${ing ? 'pos' : ''}"></td>
+      <td class="num usd c-usd ${ing ? 'pos' : ''}" data-label="USD"></td>
+      <td class="num bs c-bs" data-label="Bs"></td>
       <td class="fila-acciones"></td>`;
     tr.children[0].textContent = g.fecha;
     tr.querySelector('.desc').textContent = g.descripcion;
@@ -406,6 +406,13 @@ function parsearMonto(entrada) {
 
 // ---------- Formulario ----------
 const form = $('#form-gasto');
+const LIMITE_USD_SOSPECHOSO = 2000;
+const pareceBolivares = (monto) => form.moneda.value === 'USD' && monto >= LIMITE_USD_SOSPECHOSO;
+
+// Recordar la última moneda usada en este dispositivo
+const guardarPref = (k, v) => { try { localStorage.setItem(k, v); } catch { /* sin almacenamiento */ } };
+const leerPref = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+form.moneda.addEventListener('change', () => guardarPref('gastos.moneda', form.moneda.value));
 
 function tipoForm() {
   return form.querySelector('input[name="tipo"]:checked').value;
@@ -437,6 +444,8 @@ function pintarEquivalente() {
     ? `≈ Bs. ${fmt(enBs)}${estado.euro ? ` · €${fmt(enBs / estado.euro)}` : ''}`
     : `≈ $${fmt(enUsd)}${estado.euro ? ` · €${fmt(enBs / estado.euro)}` : ''}`;
   el.textContent = `${leido} (${equiv})`;
+  el.classList.toggle('alerta', pareceBolivares(monto));
+  if (pareceBolivares(monto)) el.textContent = `⚠️ ${leido}. ¿Seguro que son dólares? Si son bolívares, cambia la moneda a Bs.`;
 }
 form.monto.addEventListener('input', pintarEquivalente);
 form.moneda.addEventListener('change', pintarEquivalente);
@@ -558,6 +567,12 @@ form.addEventListener('submit', async (e) => {
   btn.disabled = true;
   aviso('');
   const datos = Object.fromEntries(new FormData(form));
+  if (pareceBolivares(parsearMonto(datos.monto)) &&
+      !confirm(`Vas a guardar ${usd(parsearMonto(datos.monto))} en DÓLARES.\n\n¿Es correcto? Si el monto es en bolívares, toca Cancelar y cambia la moneda a Bs.`)) {
+    btn.disabled = false;
+    form.moneda.focus();
+    return;
+  }
   try {
     const mov = estado.editando
       ? await api(`/api/gastos/${estado.editando}`, { method: 'PUT', body: JSON.stringify(datos) })
@@ -615,6 +630,8 @@ async function iniciar() {
   if (!selMet.options.length) cfg.metodos.forEach((m) => selMet.add(new Option(m, m)));
   form.fecha.max = cfg.hoy;
   llenarCategorias('egreso');
+  const monedaPref = leerPref('gastos.moneda');
+  if (monedaPref === 'USD' || monedaPref === 'VES') form.moneda.value = monedaPref;
   limpiarForm();
   pintar();
   await Promise.all([cargarTasa(), cargarMovimientos()]);
