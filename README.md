@@ -9,6 +9,7 @@ App personal para registrar tus gastos en **dólares o bolívares** con la **tas
 - Protección con contraseña para publicarla en internet.
 - Se puede instalar en el teléfono como app (PWA).
 - **Sin dependencias**: usa solo Node.js (servidor HTTP y SQLite integrados). No hace falta `npm install`.
+- **Hosting gratis** en Cloudflare Workers + D1.
 
 ## Requisitos
 
@@ -57,28 +58,32 @@ El BCV no publica una API oficial. La app usa [DolarApi](https://dolarapi.com) (
 
 Para gastos con fecha pasada se usa la tasa guardada más cercana a esa fecha. Si no hay ninguna, se usa la actual.
 
-## Publicarla en internet
+## Publicarla en internet (gratis con Cloudflare)
 
-Para usarla desde tu teléfono y tu PC con los mismos datos, súbela a un servicio que tenga **disco persistente**, porque la base de datos es un archivo SQLite.
+La app incluye una versión para **Cloudflare Workers + D1** (`src/worker.js`), que se aloja gratis: la página no se duerme y no pide tarjeta. La base de datos D1 es SQLite, igual que la versión local.
 
-### Railway (recomendado)
+1. Crea una cuenta gratis en [dash.cloudflare.com](https://dash.cloudflare.com/sign-up).
+2. **Storage & Databases → D1 → Create database** con el nombre `gastos`. Copia su **Database ID** y pégalo en `wrangler.toml` (en `database_id`).
+3. **Workers & Pages → Create → Import a repository** y elige este repositorio. Cloudflare usa `wrangler.toml` para desplegarlo.
+4. En el Worker: **Settings → Variables and Secrets → Add** un secreto `APP_PASSWORD` con tu contraseña (y opcionalmente `SESSION_SECRET`).
 
-1. Entra a [railway.com](https://railway.com) con tu cuenta de GitHub → **New Project → Deploy from GitHub repo** → elige `gastos-personales`. Detecta el `Dockerfile` solo.
-2. En el servicio: **Settings → Volumes → Add Volume** con mount path `/app/data`.
-3. En **Variables** agrega `APP_PASSWORD` (tu contraseña) y `SESSION_SECRET` (un texto largo aleatorio).
-4. En **Settings → Networking → Generate Domain** obtienes tu enlace.
+Cada vez que subas cambios a `main`, Cloudflare vuelve a publicar la app sola. Las tablas se crean automáticamente la primera vez que se usa.
 
-Funciona igual en cualquier servicio con Docker y volúmenes: Fly.io, un VPS, etc. **No uses** servicios sin disco persistente (como el plan gratis de Render), porque se borrarían tus gastos en cada reinicio.
+### Alternativa: servidor propio (Docker)
+
+El `Dockerfile` sirve para cualquier servicio con Docker y disco persistente (Railway, Fly.io, un VPS). Monta un volumen en `/app/data` para no perder los datos.
 
 ### Respaldos
 
-Tus datos están en `data/gastos.db`. Copia ese archivo para respaldarlos, o usa **Exportar CSV** desde la app.
+Usa **Exportar CSV** desde la app. En la versión local, tus datos están en `data/gastos.db`; en Cloudflare, D1 guarda copias automáticas de los últimos 7 días (Time Travel).
 
 ## Estructura
 
 ```
-server.js          Arranque del servidor y configuración
-src/app.js         Rutas de la API y archivos estáticos
+server.js          Servidor local (Node.js)
+src/worker.js      Versión para Cloudflare Workers + D1
+src/logic.js       Lógica compartida (validación, conversión, CSV)
+src/app.js         Rutas de la API para el servidor local
 src/db.js          Base de datos SQLite
 src/tasa.js        Consulta y caché de la tasa BCV
 src/auth.js        Login con contraseña (cookie firmada)

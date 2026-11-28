@@ -2,6 +2,8 @@
 // El BCV no publica una API oficial; usamos DolarApi (ve.dolarapi.com), que toma el valor publicado por el BCV.
 // La tasa se guarda en la base de datos para tener historial y un respaldo si la API falla.
 
+import { parsearTasa } from './logic.js';
+
 const CACHE_MS = 30 * 60 * 1000; // 30 minutos
 
 export function crearServicioTasa(store, { url, fetchFn = fetch, ahora = () => Date.now() } = {}) {
@@ -13,11 +15,7 @@ export function crearServicioTasa(store, { url, fetchFn = fetch, ahora = () => D
     try {
       const res = await fetchFn(url, { signal: ctrl.signal, headers: { accept: 'application/json' } });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
-      const valor = Number(data.promedio ?? data.venta ?? data.compra);
-      if (!(valor > 0)) throw new Error('Respuesta sin tasa válida');
-      const fecha = String(data.fechaActualizacion || new Date(ahora()).toISOString()).slice(0, 10);
-      return { valor, fecha };
+      return parsearTasa(await res.json(), ahora());
     } finally {
       clearTimeout(timer);
     }

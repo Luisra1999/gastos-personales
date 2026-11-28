@@ -1,0 +1,72 @@
+// Prueba el Worker de Cloudflare con un D1 simulado sobre node:sqlite.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import worker from '../src/worker.js';
+import { hoyEn } from '../src/logic.js';
+
+function d1Falso() {
+  const db = new DatabaseSync(':memory:');
+  const stmt = (sql, args = []) => ({
+    bind: (...a) => stmt(sql, a),
+    first: async () => db.prepare(sql).get(...args) ?? null,
+    all: async () => ({ results: db.prepare(sql).all(...args) }),
+    run: async () => db.prepare(sql).run(...args),
+  });
+  return { prepare: (sql) => stmt(sql), batch: async (lista) => Promise.all(lista.map((s) => s.run())) };
+}
+
+const TASA = 400;
+let llamadas = 0;
+const fetchFalso = async () => {
+  llamadas++;
+  return new Response(JSON.stringify({ promedio: TASA, fechaActualizacion: hoyEn() + 'T00:00:00-04:00' }));
+};
+
+const env = { DB: d1Falso(), ASSETS: { fetch: async () => new Response('<h1>Mis Gastos</h1>') } };
+const llamar = (ruta, opciones = {}, e = env) =>
+  worker.fetch(new Request('https://app.test' + ruta, { ...opciones, headers: { 'content-type': 'application/json', ...(opciones.headers || {}) } }), e, {}, fetchFalso);
+
+test('sirve archivos estáticos', async () => {
+  assert.match(await (await llamar('/')).text(), /Mis Gastos/);
+});
+
+test('tasa BCV con caché', async () => {
+  const t = await (await llamar('/api/tasa')).json();
+  assert.equal(t.tasa, TASA);
+  await llamar('/api/tasa');
+  assert.equal(llamadas, 1, 'la segunda consulta debe salir de la caché');
+});
+
+test('crear, listar, editar y borrar', async () => {
+  const res = await llamar('/api/gastos', { method: 'POST', body: JSON.stringify({ descripcion: 'Pan', monto: '800', moneda: 'VES', categoria: 'Comida' }) });
+  assert.equal(res.status, 201);
+  const g = await res.json();
+  assert.equal(g.monto_usd, 2);
+  assert.ok(g.id);
+
+  const lista = await (await llamar('/api/gastos?mes=' + hoyEn().slice(0, 7))).json();
+  assert.equal(lista.length, 1);
+
+  const ed = await (await llamar(`/api/gastos/${g.id}`, { method: 'PUT', body: JSON.stringify({ ...g, monto: 10, moneda: 'USD' }) })).json();
+  assert.equal(ed.monto_bs, 10 * TASA);
+
+  assert.match(await (await llamar('/api/gastos.csv')).text(), /Pan/);
+  assert.equal((await llamar(`/api/gastos/${g.id}`, { method: 'DELETE' })).status, 200);
+  assert.equal((await llamar(`/api/gastos/${g.id}`)).status, 404);
+});
+
+test('valida datos', async () => {
+  const res = await llamar('/api/gastos', { method: 'POST', body: JSON.stringify({ monto: 0 }) });
+  assert.equal(res.status, 400);
+});
+
+test('login con contraseña', async () => {
+  const e = { ...env, APP_PASSWORD: 'clave', SESSION_SECRET: 's' };
+  assert.equal((await llamar('/api/gastos', {}, e)).status, 401);
+  assert.equal((await llamar('/api/login', { method: 'POST', body: JSON.stringify({ password: 'no' }) }, e)).status, 401);
+  const ok = await llamar('/api/login', { method: 'POST', body: JSON.stringify({ password: 'clave' }) }, e);
+  const cookie = ok.headers.get('set-cookie').split(';')[0];
+  assert.equal((await llamar('/api/gastos', { headers: { cookie } }, e)).status, 200);
+  assert.equal((await llamar('/api/gastos', { headers: { cookie: cookie + 'x' } }, e)).status, 401);
+});

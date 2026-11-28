@@ -1,7 +1,9 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { join, extname, normalize } from 'node:path';
-import { CATEGORIAS, METODOS, MONEDAS } from './db.js';
+import { CATEGORIAS, METODOS, hoyEn, validarGasto, convertir, aCsv } from './logic.js';
+
+export { hoyEn, validarGasto, convertir } from './logic.js';
 
 const TIPOS = {
   '.html': 'text/html; charset=utf-8',
@@ -11,12 +13,6 @@ const TIPOS = {
   '.webmanifest': 'application/manifest+json',
   '.json': 'application/json; charset=utf-8',
 };
-
-const r2 = (n) => Math.round(n * 100) / 100;
-
-export function hoyEn(zona = 'America/Caracas') {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: zona, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-}
 
 function enviar(res, status, cuerpo, headers = {}) {
   const json = typeof cuerpo === 'string' ? cuerpo : JSON.stringify(cuerpo);
@@ -38,41 +34,6 @@ async function leerJson(req) {
   } catch {
     throw Object.assign(new Error('JSON inválido'), { status: 400 });
   }
-}
-
-export function validarGasto(b, hoy) {
-  const errores = [];
-  const descripcion = String(b.descripcion ?? '').trim().slice(0, 200);
-  const monto = r2(Number(String(b.monto ?? '').replace(',', '.')));
-  const moneda = MONEDAS.includes(b.moneda) ? b.moneda : null;
-  const categoria = CATEGORIAS.includes(b.categoria) ? b.categoria : 'Otros';
-  const metodo_pago = METODOS.includes(b.metodo_pago) ? b.metodo_pago : 'Otro';
-  const fecha = /^\d{4}-\d{2}-\d{2}$/.test(b.fecha ?? '') ? b.fecha : hoy;
-
-  if (!descripcion) errores.push('La descripción es obligatoria');
-  if (!(monto > 0)) errores.push('El monto debe ser mayor que cero');
-  if (!moneda) errores.push('La moneda debe ser USD o VES');
-  if (fecha > hoy) errores.push('La fecha no puede ser futura');
-  return { errores, gasto: { descripcion, monto, moneda, categoria, metodo_pago, fecha } };
-}
-
-export function convertir(gasto, tasa) {
-  const t = Number(tasa) || 0;
-  return {
-    ...gasto,
-    tasa_bcv: t,
-    monto_usd: gasto.moneda === 'USD' ? gasto.monto : t ? r2(gasto.monto / t) : 0,
-    monto_bs: gasto.moneda === 'VES' ? gasto.monto : r2(gasto.monto * t),
-  };
-}
-
-function csv(gastos) {
-  const cols = ['id', 'fecha', 'descripcion', 'categoria', 'metodo_pago', 'moneda', 'monto', 'tasa_bcv', 'monto_usd', 'monto_bs'];
-  const esc = (v) => {
-    const s = String(v ?? '');
-    return /[",\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  };
-  return '﻿' + [cols.join(','), ...gastos.map((g) => cols.map((c) => esc(g[c])).join(','))].join('\n');
 }
 
 export function crearApp({ store, tasas, auth, publicDir, zona = 'America/Caracas', cookieSegura = false }) {
@@ -135,7 +96,7 @@ export function crearApp({ store, tasas, auth, publicDir, zona = 'America/Caraca
         'content-type': 'text/csv; charset=utf-8',
         'content-disposition': `attachment; filename="gastos${mes ? '-' + mes : ''}.csv"`,
       });
-      return res.end(csv(datos));
+      return res.end(aCsv(datos));
     }
 
     if (ruta === '/api/gastos' && metodo === 'POST') {

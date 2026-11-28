@@ -2,35 +2,15 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 
-export const CATEGORIAS = ['Comida', 'Mercado', 'Transporte', 'Hogar', 'Servicios', 'Salud', 'Educación', 'Ocio', 'Compras', 'Trading', 'Otros'];
-export const METODOS = ['Efectivo', 'Pago móvil', 'Tarjeta', 'Zelle', 'Binance', 'Transferencia', 'Otro'];
-export const MONEDAS = ['USD', 'VES'];
+import { SCHEMA } from './logic.js';
+
+export { CATEGORIAS, METODOS, MONEDAS } from './logic.js';
 
 export function abrirDb(ruta) {
   if (ruta !== ':memory:') mkdirSync(dirname(ruta), { recursive: true });
   const db = new DatabaseSync(ruta);
-  db.exec(`
-    PRAGMA journal_mode = WAL;
-    CREATE TABLE IF NOT EXISTS gastos (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      fecha TEXT NOT NULL,
-      descripcion TEXT NOT NULL,
-      categoria TEXT NOT NULL,
-      metodo_pago TEXT NOT NULL,
-      moneda TEXT NOT NULL CHECK (moneda IN ('USD', 'VES')),
-      monto REAL NOT NULL CHECK (monto > 0),
-      tasa_bcv REAL NOT NULL DEFAULT 0,
-      monto_usd REAL NOT NULL DEFAULT 0,
-      monto_bs REAL NOT NULL DEFAULT 0,
-      creado_en TEXT NOT NULL DEFAULT (datetime('now'))
-    );
-    CREATE INDEX IF NOT EXISTS idx_gastos_fecha ON gastos (fecha);
-    CREATE TABLE IF NOT EXISTS tasas (
-      fecha TEXT PRIMARY KEY,
-      valor REAL NOT NULL,
-      obtenida_en TEXT NOT NULL DEFAULT (datetime('now'))
-    );
-  `);
+  db.exec('PRAGMA journal_mode = WAL;');
+  for (const sql of SCHEMA) db.exec(sql);
 
   const q = {
     listar: db.prepare('SELECT * FROM gastos ORDER BY fecha DESC, id DESC'),
