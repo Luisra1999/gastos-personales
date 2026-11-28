@@ -111,7 +111,11 @@ input:focus, select:focus { outline: 2px solid var(--verde); outline-offset: -1p
 .cal-dia.sel { outline: 2px solid var(--texto); outline-offset: 1px; }
 .cal-num { font-size: .75rem; color: var(--muted); justify-self: start; line-height: 1.4; }
 .cal-franja { border-radius: 6px; font-size: .82rem; font-weight: 700; display: flex; flex-direction: column; align-items: center; justify-content: center; white-space: nowrap; min-height: 30px; line-height: 1.1; color: var(--texto); padding: 2px 0; }
-.cal-franja small { font-size: .6rem; font-weight: 500; color: #475569; }
+.cal-franja.ing, .cal-v { color: #047857; }
+.cal-franja.egr, .cal-r { color: #dc2626; }
+.cal-totales strong { font-size: .95rem; }
+.cal-tot strong.cal-v { color: #047857; }
+.cal-tot strong.cal-r { color: #dc2626; }
 .cal-franja.vacia { background: transparent; }
 .cal-dia.con-datos .cal-franja.vacia { background: repeating-linear-gradient(135deg, transparent 0 4px, #f1f5f9 4px 5px); }
 .cal-sem { background: var(--fondo); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 6px 4px; }
@@ -202,7 +206,6 @@ tr:last-child td { border-bottom: 0; }
   .cal-sem, .cal-dow.sem { display: none; }
   .cal-dia { min-height: 66px; padding: 3px; gap: 2px; }
   .cal-franja { font-size: .62rem; min-height: 18px; border-radius: 4px; padding: 0; }
-  .cal-franja small { display: none; }
 
   /* Lista de movimientos como tarjetas en el teléfono */
   .tabla-wrap { overflow: visible; }

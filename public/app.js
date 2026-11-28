@@ -155,10 +155,10 @@ function pintarResumen() {
 // ---------- Calendario ----------
 // Cada día se divide en dos franjas: ingresos (arriba) y gastos (abajo).
 // La intensidad del color de cada franja indica cuánto, comparado con el día de más movimiento del mes.
-function franja(clase, palabra, valor, max, rgb) {
+function franja(clase, valor, max, rgb) {
   if (!(valor > 0)) return `<span class="cal-franja ${clase} vacia"></span>`;
-  const alfa = 0.12 + 0.5 * (max ? valor / max : 0);
-  return `<span class="cal-franja ${clase}" style="background:rgba(${rgb}, ${alfa.toFixed(2)})"><small>${palabra}</small> ${usdCal(valor)}</span>`;
+  const alfa = 0.08 + 0.27 * (max ? valor / max : 0);
+  return `<span class="cal-franja ${clase}" style="background:rgba(${rgb}, ${alfa.toFixed(2)})">${usdCal(valor)}</span>`;
 }
 
 function pintarCalendario() {
@@ -167,8 +167,8 @@ function pintarCalendario() {
   const [a, m] = estado.mes.split('-').map(Number);
   const primerDia = new Date(a, m - 1, 1).getDay();
   const diasMes = new Date(a, m, 0).getDate();
-  const RGB_ING = '0, 184, 148';
-  const RGB_EGR = '244, 114, 48';
+  const RGB_ING = '16, 185, 129'; // verde
+  const RGB_EGR = '239, 68, 68'; // rojo
 
   // Totales por día
   const porDia = {};
@@ -190,9 +190,8 @@ function pintarCalendario() {
   const totIng = dias.reduce((s, d) => s + d.ing, 0);
   const balMes = totIng - totEgr;
   $('#cal-total').innerHTML = totEgr || totIng
-    ? `<span class="cal-tot"><i class="dot dot-ing"></i>Ganaste <strong>${usd(totIng)}</strong></span>` +
-      `<span class="cal-tot"><i class="dot dot-egr"></i>Gastaste <strong>${usd(totEgr)}</strong></span>` +
-      `<span class="cal-tot">Balance <strong class="${balMes >= 0 ? 'pos' : 'neg'}">${conSigno(balMes)}</strong></span>`
+    ? `<strong class="cal-v">${usd(totIng)}</strong><strong class="cal-r">${usd(totEgr)}</strong>` +
+      `<span class="cal-tot">Balance <strong class="${balMes >= 0 ? 'cal-v' : 'cal-r'}">${usd(Math.abs(balMes))}</strong></span>`
     : '';
 
   for (const d of DIAS) cont.insertAdjacentHTML('beforeend', `<div class="cal-dow">${d}</div>`);
@@ -215,7 +214,7 @@ function pintarCalendario() {
       if (fecha === estado.dia) btn.classList.add('sel');
       if (info.n) btn.classList.add('con-datos');
       btn.innerHTML = `<span class="cal-num">${dia}</span>` +
-        franja('ing', 'Ganaste', info.ing, maxIng, RGB_ING) + franja('egr', 'Gastaste', info.egr, maxEgr, RGB_EGR);
+        franja('ing', info.ing, maxIng, RGB_ING) + franja('egr', info.egr, maxEgr, RGB_EGR);
       semana.egr += info.egr;
       semana.ing += info.ing;
 
@@ -224,9 +223,9 @@ function pintarCalendario() {
         etiqueta += `: ganaste ${usd(info.ing)}, gastaste ${usd(info.egr)}`;
         const lista = (obj) => Object.entries(obj).sort((x, y) => y[1] - x[1]).map(([c, v]) => `&nbsp;&nbsp;${esc(c)}: <b>${usd(v)}</b>`).join('<br>');
         const html = `<strong>${esc(fechaLarga(fecha))}</strong>` +
-          (info.ing ? `<br><i class="dot dot-ing"></i> Ganaste <b>${usd(info.ing)}</b><br>${lista(info.fuentes)}` : '') +
-          (info.egr ? `<br><i class="dot dot-egr"></i> Gastaste <b>${usd(info.egr)}</b><br>${lista(info.cats)}` : '') +
-          `<br>Balance del día: <b>${conSigno(info.ing - info.egr)}</b>`;
+          (info.ing ? `<br><b style="color:#6ee7b7">${usd(info.ing)}</b><br>${lista(info.fuentes)}` : '') +
+          (info.egr ? `<br><b style="color:#fca5a5">${usd(info.egr)}</b><br>${lista(info.cats)}` : '') +
+          `<br>Balance: <b style="color:${info.ing - info.egr >= 0 ? '#6ee7b7' : '#fca5a5'}">${usd(Math.abs(info.ing - info.egr))}</b>`;
         btn.addEventListener('mousemove', (e) => mostrarTip(e, html));
         btn.addEventListener('mouseleave', ocultarTip);
       }
@@ -240,8 +239,8 @@ function pintarCalendario() {
     }
     if (i % 7 === 6) {
       cont.insertAdjacentHTML('beforeend', `<div class="cal-sem"><span class="cal-num">Sem. ${numSemana}</span>` +
-        `<span class="cal-sem-fila"><small>Ganaste</small> ${semana.ing ? usdCal(semana.ing) : '$0'}</span>` +
-        `<span class="cal-sem-fila"><small>Gastaste</small> ${semana.egr ? usdCal(semana.egr) : '$0'}</span></div>`);
+        `<span class="cal-sem-fila cal-v">${semana.ing ? usdCal(semana.ing) : '$0'}</span>` +
+        `<span class="cal-sem-fila cal-r">${semana.egr ? usdCal(semana.egr) : '$0'}</span></div>`);
       semana = { egr: 0, ing: 0 };
       numSemana++;
     }
