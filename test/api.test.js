@@ -29,7 +29,7 @@ const post = (ruta, cuerpo, base = ctx.base, headers = {}) =>
 test('sirve la página principal', async () => {
   const res = await fetch(ctx.base + '/');
   assert.equal(res.status, 200);
-  assert.match(await res.text(), /Mis Gastos/);
+  assert.match(await res.text(), /Mis Finanzas/);
 });
 
 test('no permite salir de la carpeta public', async () => {
@@ -87,7 +87,7 @@ test('lista, edita y borra gastos', async () => {
 test('exporta CSV', async () => {
   const res = await fetch(ctx.base + '/api/gastos.csv');
   assert.equal(res.status, 200);
-  assert.match(await res.text(), /^﻿?id,fecha,descripcion/);
+  assert.match(await res.text(), /^﻿?id,tipo,fecha,descripcion/);
 });
 
 test('usa la última tasa guardada si la API falla', async () => {
@@ -119,4 +119,45 @@ test('validarGasto y convertir', () => {
   assert.deepEqual(errores, ['La fecha no puede ser futura']);
   assert.equal(gasto.categoria, 'Otros');
   assert.equal(convertir({ moneda: 'VES', monto: 100 }, 0).monto_usd, 0);
+});
+
+test('ingresos: tipo y categorías propias', async () => {
+  const g = await (await post('/api/gastos', { tipo: 'ingreso', descripcion: 'Sueldo', monto: 300, moneda: 'USD', categoria: 'Sueldo' })).json();
+  assert.equal(g.tipo, 'ingreso');
+  assert.equal(g.categoria, 'Sueldo');
+  const e = await (await post('/api/gastos', { tipo: 'egreso', descripcion: 'x', monto: 1, moneda: 'USD', categoria: 'Sueldo' })).json();
+  assert.equal(e.categoria, 'Otros', 'una categoría de ingreso no vale para un egreso');
+});
+
+test('fotos de facturas: subir, ver y borrar', async () => {
+  const g = await (await post('/api/gastos', { descripcion: 'Con factura', monto: 5, moneda: 'USD' })).json();
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  const sub = await post(`/api/gastos/${g.id}/facturas`, { mime: 'image/png', datos: png });
+  assert.equal(sub.status, 201);
+  const { id } = await sub.json();
+  const img = await fetch(`${ctx.base}/api/facturas/${id}`);
+  assert.equal(img.headers.get('content-type'), 'image/png');
+  assert.equal(Buffer.from(await img.arrayBuffer()).toString('base64'), png);
+  const lista = await (await fetch(ctx.base + '/api/gastos')).json();
+  assert.deepEqual(lista.find((x) => x.id === g.id).facturas, [id]);
+  assert.equal((await post(`/api/gastos/${g.id}/facturas`, { mime: 'text/html', datos: png })).status, 400);
+  // Al borrar el movimiento se borran sus fotos
+  await fetch(`${ctx.base}/api/gastos/${g.id}`, { method: 'DELETE' });
+  assert.equal((await fetch(`${ctx.base}/api/facturas/${id}`)).status, 404);
+});
+
+test('migra bases de datos antiguas sin columna tipo', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { mkdtempSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const ruta = join(mkdtempSync(join(tmpdir(), 'g-')), 'vieja.db');
+  const vieja = new DatabaseSync(ruta);
+  vieja.exec(`CREATE TABLE gastos (id INTEGER PRIMARY KEY AUTOINCREMENT, fecha TEXT NOT NULL, descripcion TEXT NOT NULL, categoria TEXT NOT NULL,
+    metodo_pago TEXT NOT NULL, moneda TEXT NOT NULL, monto REAL NOT NULL, tasa_bcv REAL NOT NULL DEFAULT 0, monto_usd REAL NOT NULL DEFAULT 0,
+    monto_bs REAL NOT NULL DEFAULT 0, creado_en TEXT NOT NULL DEFAULT (datetime('now')))`);
+  vieja.exec("INSERT INTO gastos (fecha, descripcion, categoria, metodo_pago, moneda, monto) VALUES ('2026-11-01', 'Viejo', 'Comida', 'Efectivo', 'USD', 3)");
+  vieja.close();
+  const s = abrirDb(ruta);
+  assert.equal(s.listar()[0].tipo, 'egreso');
+  s.cerrar();
 });

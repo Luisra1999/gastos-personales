@@ -1,6 +1,6 @@
 {
-  "name": "Mis Gastos BCV",
-  "short_name": "Gastos",
+  "name": "Mis Finanzas BCV",
+  "short_name": "Finanzas",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#f1f5f9",

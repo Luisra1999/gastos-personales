@@ -1,10 +1,15 @@
-# 💸 Gastos BCV
+# 💸 Mis Finanzas BCV
 
-App personal para registrar tus gastos en **dólares o bolívares** con la **tasa oficial del BCV** del día.
+App personal para registrar tus **ingresos y egresos** en **dólares o bolívares** con la **tasa oficial del BCV** (dólar y euro) del día.
 
-- Registra cada gasto con descripción, monto, moneda, categoría, método de pago y fecha.
+- Registra **ingresos y egresos**, cada uno con sus propias categorías, monto, moneda, método de pago y fecha.
+- **Balance del mes**: cuánto entró, cuánto salió y cuánto te queda.
+- **Calendario de gastos** por día (más intenso = más gasto), con totales por semana; toca un día para ver el detalle.
+- **¿En qué se va tu dinero?**: gráfico de egresos por categoría, del mes o del día elegido.
+- **Ingresos vs egresos** de los últimos 6 meses.
+- **Fotos de facturas**: adjunta fotos (se comprimen en el teléfono) y míralas desde la lista.
+- Tasa oficial del **dólar y del euro** del BCV.
 - Convierte automáticamente a USD y Bs con la tasa BCV vigente (y guarda la tasa usada en cada gasto).
-- Totales de hoy y del mes, gráfico por categoría y filtro por mes.
 - Editar, borrar y exportar a CSV (se abre en Excel).
 - Protección con contraseña para publicarla en internet.
 - Se puede instalar en el teléfono como app (PWA).
@@ -95,15 +100,17 @@ test/              Tests con node:test
 
 | Método | Ruta | Descripción |
 |---|---|---|
-| GET | `/api/tasa` | Tasa BCV actual |
+| GET | `/api/tasa` | Tasas BCV actuales (dólar y euro) |
 | GET | `/api/gastos?mes=AAAA-MM` | Lista de gastos (todos o de un mes) |
 | POST | `/api/gastos` | Crear gasto |
 | PUT | `/api/gastos/:id` | Editar gasto |
 | DELETE | `/api/gastos/:id` | Borrar gasto |
 | GET | `/api/gastos.csv?mes=AAAA-MM` | Exportar CSV |
+| POST | `/api/gastos/:id/facturas` | Subir foto de factura (`{ mime, datos }` en base64) |
+| GET / DELETE | `/api/facturas/:id` | Ver o borrar una foto |
 
 Ejemplo para crear un gasto:
 
 ```json
-{ "descripcion": "Almuerzo", "monto": 12, "moneda": "USD", "categoria": "Comida", "metodo_pago": "Efectivo", "fecha": "2026-11-28" }
+{ "tipo": "egreso", "descripcion": "Almuerzo", "monto": 12, "moneda": "USD", "categoria": "Comida", "metodo_pago": "Efectivo", "fecha": "2026-11-28" }
 ```

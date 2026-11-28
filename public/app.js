@@ -1,11 +1,45 @@
 const $ = (sel) => document.querySelector(sel);
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+const MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+const DIAS = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+const DIAS_LARGOS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
 
-const estado = { tasa: null, gastos: [], hoy: '', mes: '', editando: null };
+const estado = {
+  tasa: null,
+  euro: null,
+  movs: [],
+  categorias: { egreso: [], ingreso: [] },
+  hoy: '',
+  mes: '',
+  dia: null, // AAAA-MM-DD seleccionado en el calendario
+  filtro: 'todos',
+  editando: null,
+  fotosPendientes: [], // { mime, datos, url }
+};
 
-const fmt = (n) => Number(n || 0).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const nombreMes = (m) => (m ? `${MESES[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}` : '');
+// ---------- Utilidades ----------
+const fmt = (n, dec = 2) => Number(n || 0).toLocaleString('es-VE', { minimumFractionDigits: dec, maximumFractionDigits: dec });
+const usd = (n) => `$${fmt(n)}`;
+const usdCorto = (n) => (Math.abs(n) >= 1000 ? `$${fmt(n / 1000, 1)}k` : Math.abs(n) >= 100 ? `$${fmt(n, 0)}` : `$${fmt(n)}`);
+// Montos del calendario: sin céntimos para que quepan en la celda
+const usdCal = (n) => (Math.abs(n) >= 1000 ? `$${fmt(n / 1000, 1)}k` : `$${fmt(n, Math.abs(n) < 1 ? 2 : 0)}`);
+const conSigno = (n) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${usd(Math.abs(n))}`;
+const nombreMes = (m) => `${MESES[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`;
 const sumaUsd = (lista) => lista.reduce((s, g) => s + (Number(g.monto_usd) || 0), 0);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const tipoDe = (g) => g.tipo || 'egreso';
+
+function moverMes(m, delta) {
+  const [a, mm] = m.split('-').map(Number);
+  const d = new Date(a, mm - 1 + delta, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+function fechaLarga(f) {
+  const [a, m, d] = f.split('-').map(Number);
+  const dt = new Date(a, m - 1, d);
+  return `${DIAS_LARGOS[dt.getDay()]} ${d} de ${MESES[m - 1]}`;
+}
 
 async function api(ruta, opciones = {}) {
   const res = await fetch(ruta, {
@@ -27,6 +61,21 @@ function aviso(texto) {
   el.textContent = texto || '';
   el.hidden = !texto;
 }
+
+// ---------- Tooltip ----------
+const tip = $('#tooltip');
+function mostrarTip(e, html) {
+  tip.innerHTML = html;
+  tip.hidden = false;
+  const r = tip.getBoundingClientRect();
+  let x = e.clientX + 14;
+  let y = e.clientY + 14;
+  if (x + r.width > innerWidth - 8) x = e.clientX - r.width - 14;
+  if (y + r.height > innerHeight - 8) y = e.clientY - r.height - 14;
+  tip.style.left = `${Math.max(8, x)}px`;
+  tip.style.top = `${Math.max(8, y)}px`;
+}
+const ocultarTip = () => { tip.hidden = true; };
 
 // ---------- Sesión ----------
 function mostrarLogin() {
@@ -54,121 +103,317 @@ $('#btn-logout').addEventListener('click', async () => {
   mostrarLogin();
 });
 
-// ---------- Carga de datos ----------
+// ---------- Datos ----------
 async function cargarTasa() {
   try {
     const t = await api('/api/tasa');
     estado.tasa = t.tasa;
-    $('#tasa-valor').textContent = t.tasa ? `Bs. ${fmt(t.tasa)}` : 'No disponible';
-    $('#tasa-fecha').textContent = t.fecha ? `${t.respaldo ? 'Última guardada' : 'Vigente'}: ${t.fecha}` : '';
+    estado.euro = t.euro?.tasa || null;
+    $('#tasa-usd').textContent = t.tasa ? `Bs. ${fmt(t.tasa)}` : 'No disponible';
+    $('#tasa-usd-fecha').textContent = t.fecha ? `${t.respaldo ? 'Última guardada' : 'Vigente'}: ${t.fecha}` : '';
+    $('#tasa-eur').textContent = estado.euro ? `Bs. ${fmt(estado.euro)}` : 'No disponible';
+    $('#tasa-eur-fecha').textContent = t.euro?.fecha ? `${t.euro.respaldo ? 'Última guardada' : 'Vigente'}: ${t.euro.fecha}` : '';
     if (t.respaldo) aviso(t.tasa ? 'No se pudo consultar la tasa en vivo; se usa la última guardada.' : 'No se pudo obtener la tasa BCV en este momento.');
-  } catch (e) {
-    $('#tasa-valor').textContent = 'No disponible';
+  } catch {
+    $('#tasa-usd').textContent = 'No disponible';
+    $('#tasa-eur').textContent = 'No disponible';
   }
   pintarEquivalente();
   pintarResumen();
 }
 
-async function cargarGastos() {
-  estado.gastos = await api('/api/gastos');
+async function cargarMovimientos() {
+  estado.movs = await api('/api/gastos');
   pintar();
 }
 
-// ---------- Render ----------
-function delMes() {
-  return estado.gastos.filter((g) => g.fecha.slice(0, 7) === estado.mes);
-}
+const delMes = () => estado.movs.filter((g) => g.fecha.slice(0, 7) === estado.mes);
 
+// ---------- Resumen ----------
 function pintarResumen() {
   const mes = delMes();
-  const hoy = sumaUsd(estado.gastos.filter((g) => g.fecha === estado.hoy));
-  const total = sumaUsd(mes);
-  const bs = (usd) => (estado.tasa ? `Bs. ${fmt(usd * estado.tasa)} a tasa de hoy` : '');
-  $('#stat-hoy').textContent = `$${fmt(hoy)}`;
+  const ing = sumaUsd(mes.filter((g) => tipoDe(g) === 'ingreso'));
+  const egr = sumaUsd(mes.filter((g) => tipoDe(g) === 'egreso'));
+  const bal = ing - egr;
+  const hoy = sumaUsd(estado.movs.filter((g) => g.fecha === estado.hoy && tipoDe(g) === 'egreso'));
+  const bs = (n) => (estado.tasa ? `Bs. ${fmt(Math.abs(n) * estado.tasa)}` : '');
+
+  const elBal = $('#stat-balance');
+  elBal.textContent = conSigno(bal);
+  elBal.className = bal > 0 ? 'pos' : bal < 0 ? 'neg' : '';
+  $('#stat-balance-bs').textContent = ing || egr ? `${bs(bal)}${estado.euro ? ` · €${fmt((Math.abs(bal) * estado.tasa) / estado.euro)}` : ''}` : 'Sin movimientos este mes';
+  $('#stat-ingresos').textContent = usd(ing);
+  $('#stat-ingresos-sub').textContent = bs(ing);
+  $('#stat-egresos').textContent = usd(egr);
+  $('#stat-egresos-sub').textContent = ing ? `${fmt((egr / ing) * 100, 0)}% de tus ingresos` : bs(egr);
+  $('#stat-hoy').textContent = usd(hoy);
   $('#stat-hoy-bs').textContent = bs(hoy);
-  $('#stat-mes-label').textContent = `Total ${nombreMes(estado.mes)}`;
-  $('#stat-mes').textContent = `$${fmt(total)}`;
-  $('#stat-mes-bs').textContent = bs(total);
-  $('#stat-cantidad').textContent = mes.length;
-  $('#stat-promedio').textContent = mes.length ? `Promedio $${fmt(total / mes.length)}` : 'Sin gastos todavía';
 }
 
-function pintarMeses() {
-  const meses = new Set([estado.hoy.slice(0, 7), estado.mes, ...estado.gastos.map((g) => g.fecha.slice(0, 7))]);
-  const sel = $('#sel-mes');
-  sel.innerHTML = '';
-  [...meses].sort().reverse().forEach((m) => sel.add(new Option(nombreMes(m), m, false, m === estado.mes)));
-  $('#exportar').href = `/api/gastos.csv?mes=${estado.mes}`;
+// ---------- Calendario ----------
+function pintarCalendario() {
+  const cont = $('#calendario');
+  cont.innerHTML = '';
+  const [a, m] = estado.mes.split('-').map(Number);
+  const primerDia = new Date(a, m - 1, 1).getDay();
+  const diasMes = new Date(a, m, 0).getDate();
+
+  // Totales por día
+  const porDia = {};
+  for (const g of delMes()) {
+    const d = (porDia[g.fecha] ||= { egr: 0, ing: 0, n: 0, cats: {} });
+    d.n++;
+    if (tipoDe(g) === 'ingreso') d.ing += g.monto_usd;
+    else {
+      d.egr += g.monto_usd;
+      d.cats[g.categoria] = (d.cats[g.categoria] || 0) + g.monto_usd;
+    }
+  }
+  const maxEgr = Math.max(0, ...Object.values(porDia).map((d) => d.egr));
+  const totalMes = Object.values(porDia).reduce((s, d) => s + d.egr, 0);
+  $('#cal-total').innerHTML = totalMes ? `Gastado en el mes: <strong class="neg">${usd(totalMes)}</strong>` : '';
+
+  for (const d of DIAS) cont.insertAdjacentHTML('beforeend', `<div class="cal-dow">${d}</div>`);
+  cont.insertAdjacentHTML('beforeend', '<div class="cal-dow sem">Semana</div>');
+
+  const totalCeldas = Math.ceil((primerDia + diasMes) / 7) * 7;
+  let semana = { egr: 0, dias: 0 };
+  let numSemana = 1;
+  for (let i = 0; i < totalCeldas; i++) {
+    const dia = i - primerDia + 1;
+    if (dia < 1 || dia > diasMes) {
+      cont.insertAdjacentHTML('beforeend', '<div class="cal-dia vacio" aria-hidden="true"></div>');
+    } else {
+      const fecha = `${estado.mes}-${String(dia).padStart(2, '0')}`;
+      const info = porDia[fecha];
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'cal-dia';
+      if (fecha === estado.hoy) btn.classList.add('hoy');
+      if (fecha === estado.dia) btn.classList.add('sel');
+      btn.innerHTML = `<span class="cal-num">${dia}</span>`;
+      let etiqueta = fechaLarga(fecha);
+      if (info) {
+        if (info.egr > 0) {
+          const alfa = 0.1 + 0.45 * (maxEgr ? info.egr / maxEgr : 0);
+          btn.style.background = `rgba(var(--egr-rgb), ${alfa.toFixed(2)})`;
+          btn.style.borderColor = `rgba(var(--egr-rgb), ${(alfa + 0.15).toFixed(2)})`;
+          btn.insertAdjacentHTML('beforeend', `<span class="cal-monto">−${usdCal(info.egr)}</span>`);
+          semana.egr += info.egr;
+          semana.dias++;
+        }
+        if (info.ing > 0) btn.insertAdjacentHTML('beforeend', `<span class="cal-ing">+${usdCal(info.ing)}</span>`);
+        btn.insertAdjacentHTML('beforeend', `<span class="cal-cant">${info.n} mov.</span>`);
+        etiqueta += `: gastaste ${usd(info.egr)}${info.ing ? `, ingresaste ${usd(info.ing)}` : ''}`;
+
+        const cats = Object.entries(info.cats).sort((x, y) => y[1] - x[1]);
+        const html = `<strong>${esc(fechaLarga(fecha))}</strong><br>` +
+          (cats.length ? cats.map(([c, v]) => `${esc(c)}: <b>${usd(v)}</b>`).join('<br>') : 'Sin gastos') +
+          (info.ing ? `<br>Ingresos: <b>${usd(info.ing)}</b>` : '');
+        btn.addEventListener('mousemove', (e) => mostrarTip(e, html));
+        btn.addEventListener('mouseleave', ocultarTip);
+      }
+      btn.setAttribute('aria-label', etiqueta);
+      btn.addEventListener('click', () => {
+        estado.dia = estado.dia === fecha ? null : fecha;
+        ocultarTip();
+        pintar();
+      });
+      cont.append(btn);
+    }
+    if (i % 7 === 6) {
+      cont.insertAdjacentHTML('beforeend', `<div class="cal-sem"><span class="cal-num">Sem. ${numSemana}</span>` +
+        `<span class="cal-monto ${semana.egr ? 'neg' : ''}">${semana.egr ? '−' + usdCal(semana.egr) : '$0'}</span>` +
+        `<span class="cal-cant">${semana.dias} ${semana.dias === 1 ? 'día' : 'días'}</span></div>`);
+      semana = { egr: 0, dias: 0 };
+      numSemana++;
+    }
+  }
 }
 
+// ---------- ¿En qué se va tu dinero? ----------
 function pintarCategorias() {
+  const base = estado.dia ? estado.movs.filter((g) => g.fecha === estado.dia) : delMes();
+  const egresos = base.filter((g) => tipoDe(g) === 'egreso');
+  const total = sumaUsd(egresos);
   const totales = {};
-  delMes().forEach((g) => { totales[g.categoria] = (totales[g.categoria] || 0) + (Number(g.monto_usd) || 0); });
+  egresos.forEach((g) => { totales[g.categoria] = (totales[g.categoria] || 0) + g.monto_usd; });
   const filas = Object.entries(totales).sort((a, b) => b[1] - a[1]);
   const max = filas.length ? filas[0][1] : 0;
   const cont = $('#categorias');
   cont.innerHTML = '';
+
+  const periodo = estado.dia ? `el ${fechaLarga(estado.dia)}` : `en ${nombreMes(estado.mes)}`;
   if (!filas.length) {
-    cont.innerHTML = '<p class="muted">Sin gastos en este mes.</p>';
+    $('#cat-resumen').textContent = `No hay gastos ${periodo}.`;
     return;
   }
-  for (const [cat, usd] of filas) {
+  const [top, topV] = filas[0];
+  $('#cat-resumen').innerHTML = `Gastaste <strong>${usd(total)}</strong> ${esc(periodo)}. ` +
+    `Lo que más pesa es <strong>${esc(top)}</strong> (${fmt((topV / total) * 100, 0)}%).`;
+
+  for (const [cat, v] of filas) {
+    const pct = (v / total) * 100;
+    const n = egresos.filter((g) => g.categoria === cat).length;
     const div = document.createElement('div');
-    div.className = 'cat';
-    div.innerHTML = `<div class="cat-fila"><span></span><strong></strong></div><div class="barra"><div></div></div>`;
+    div.className = 'bh';
+    div.innerHTML = `<div class="bh-fila"><span></span><strong>${usd(v)}<span class="bh-pct">${fmt(pct, 0)}%</span></strong></div>` +
+      `<div class="bh-pista"><div class="bh-barra" style="width:${Math.max(1, (v / max) * 100)}%"></div></div>`;
     div.querySelector('span').textContent = cat;
-    div.querySelector('strong').textContent = `$${fmt(usd)}`;
-    div.querySelector('.barra > div').style.width = `${max ? Math.round((usd / max) * 100) : 0}%`;
+    const html = `<strong>${esc(cat)}</strong><br><b>${usd(v)}</b> · ${fmt(pct, 1)}% del total<br>${n} ${n === 1 ? 'movimiento' : 'movimientos'}` +
+      (estado.tasa ? `<br>≈ Bs. ${fmt(v * estado.tasa)}` : '');
+    div.addEventListener('mousemove', (e) => mostrarTip(e, html));
+    div.addEventListener('mouseleave', ocultarTip);
     cont.append(div);
   }
 }
 
+// ---------- Tendencia 6 meses (SVG) ----------
+function pintarTendencia() {
+  const meses = [];
+  for (let i = 5; i >= 0; i--) meses.push(moverMes(estado.mes, -i));
+  const datos = meses.map((m) => {
+    const l = estado.movs.filter((g) => g.fecha.slice(0, 7) === m);
+    return { m, ing: sumaUsd(l.filter((g) => tipoDe(g) === 'ingreso')), egr: sumaUsd(l.filter((g) => tipoDe(g) === 'egreso')) };
+  });
+  const maxV = Math.max(1, ...datos.flatMap((d) => [d.ing, d.egr]));
+  // Escala "bonita" para el eje
+  const paso = Math.pow(10, Math.floor(Math.log10(maxV / 4)));
+  const tick = [1, 2, 2.5, 5, 10].map((f) => f * paso).find((t) => maxV / t <= 4) || paso * 10;
+  const tope = Math.ceil(maxV / tick) * tick;
+
+  // El SVG se dibuja al ancho real del contenedor para que el texto no se encoja en el móvil
+  const W = Math.max(300, Math.round($('#tendencia').clientWidth || 720));
+  const H = W < 500 ? 220 : 250, ml = 44, mr = 6, mt = 20, mb = 28;
+  const iw = W - ml - mr, ih = H - mt - mb;
+  const grupo = iw / datos.length;
+  const bw = Math.min(34, grupo * 0.34);
+  const etqVisible = bw >= 16; // en pantallas muy angostas los valores van en el tooltip
+  const y = (v) => mt + ih - (v / tope) * ih;
+  const barra = (x, v, color) => {
+    if (v <= 0) return '';
+    const h = Math.max(2, (v / tope) * ih);
+    const r = Math.min(4, h / 2, bw / 2);
+    const top = mt + ih - h;
+    // Esquinas superiores redondeadas, base recta sobre el eje
+    return `<path fill="${color}" d="M${x},${mt + ih} V${top + r} Q${x},${top} ${x + r},${top} H${x + bw - r} Q${x + bw},${top} ${x + bw},${top + r} V${mt + ih} Z"/>`;
+  };
+
+  let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Ingresos y egresos de los últimos 6 meses">`;
+  for (let v = 0; v <= tope + 1e-9; v += tick) {
+    svg += `<line class="${v === 0 ? 'base' : 'grid'}" x1="${ml}" x2="${W - mr}" y1="${y(v)}" y2="${y(v)}"/>`;
+    svg += `<text class="eje" x="${ml - 8}" y="${y(v) + 4}" text-anchor="end">${usdCorto(v)}</text>`;
+  }
+  datos.forEach((d, i) => {
+    const cx = ml + grupo * i + grupo / 2;
+    const x1 = cx - bw - 1;
+    const x2 = cx + 1;
+    svg += barra(x1, d.ing, 'var(--serie-ing)') + barra(x2, d.egr, 'var(--serie-egr)');
+    if (etqVisible && d.ing > 0) svg += `<text class="etq" x="${x1 + bw / 2}" y="${y(d.ing) - 5}" text-anchor="middle">${usdCorto(d.ing)}</text>`;
+    if (etqVisible && d.egr > 0) svg += `<text class="etq" x="${x2 + bw / 2}" y="${y(d.egr) - 5}" text-anchor="middle">${usdCorto(d.egr)}</text>`;
+    const [a, mm] = d.m.split('-');
+    const actual = d.m === estado.mes;
+    svg += `<text class="eje" x="${cx}" y="${H - 8}" text-anchor="middle" ${actual ? 'style="font-weight:700;fill:var(--texto)"' : ''}>${MESES_CORTOS[Number(mm) - 1]} ${a.slice(2)}</text>`;
+    svg += `<rect class="hit" data-i="${i}" x="${ml + grupo * i}" y="${mt}" width="${grupo}" height="${ih}" rx="6"/>`;
+  });
+  svg += '</svg>';
+  const cont = $('#tendencia');
+  cont.innerHTML = svg;
+  cont.querySelectorAll('.hit').forEach((r) => {
+    const d = datos[Number(r.dataset.i)];
+    const bal = d.ing - d.egr;
+    const html = `<strong style="text-transform:capitalize">${nombreMes(d.m)}</strong><br>` +
+      `Ingresos: <b>${usd(d.ing)}</b><br>Egresos: <b>${usd(d.egr)}</b><br>Balance: <b>${conSigno(bal)}</b>`;
+    r.addEventListener('mousemove', (e) => mostrarTip(e, html));
+    r.addEventListener('mouseleave', ocultarTip);
+    r.addEventListener('click', () => { estado.mes = d.m; estado.dia = null; pintar(); });
+  });
+}
+
+// ---------- Lista de movimientos ----------
 function pintarLista() {
+  let lista = estado.dia ? estado.movs.filter((g) => g.fecha === estado.dia) : delMes();
+  if (estado.filtro !== 'todos') lista = lista.filter((g) => tipoDe(g) === estado.filtro);
+  $('#lista-titulo').textContent = estado.dia ? `Movimientos del ${fechaLarga(estado.dia)}` : `Movimientos de ${nombreMes(estado.mes)}`;
+  $('#limpiar-dia').hidden = !estado.dia;
+  $('#limpiar-dia-txt').textContent = estado.dia ? `Ver todo el mes` : '';
+
   const tbody = $('#lista');
   tbody.innerHTML = '';
-  const lista = delMes();
   $('#vacio').hidden = lista.length > 0;
   for (const g of lista) {
+    const ing = tipoDe(g) === 'ingreso';
     const tr = document.createElement('tr');
     tr.innerHTML = `
       <td class="num"></td>
       <td><div class="desc"></div><div class="sub"></div></td>
-      <td class="cat-td"></td>
-      <td class="num monto"></td>
-      <td class="num usd"></td>
+      <td><span class="tag ${ing ? 'tag-ing' : 'tag-egr'}">${ing ? 'Ingreso' : 'Egreso'}</span><span class="cat"></span></td>
+      <td class="num monto ${ing ? 'pos' : ''}"></td>
+      <td class="num usd ${ing ? 'pos' : ''}"></td>
       <td class="num bs"></td>
-      <td class="fila-acciones">
-        <button class="icono editar" title="Editar">✎</button>
-        <button class="icono borrar" title="Borrar">✕</button>
-      </td>`;
+      <td class="fila-acciones"></td>`;
     tr.children[0].textContent = g.fecha;
     tr.querySelector('.desc').textContent = g.descripcion;
     tr.querySelector('.sub').textContent = g.metodo_pago;
-    tr.querySelector('.cat-td').textContent = g.categoria;
-    tr.querySelector('.monto').textContent = `${g.moneda === 'VES' ? 'Bs. ' : '$'}${fmt(g.monto)}`;
-    tr.querySelector('.usd').textContent = `$${fmt(g.monto_usd)}`;
+    tr.querySelector('.cat').textContent = g.categoria;
+    const signo = ing ? '+' : '−';
+    tr.querySelector('.monto').textContent = `${signo}${g.moneda === 'VES' ? 'Bs. ' : '$'}${fmt(g.monto)}`;
+    tr.querySelector('.usd').textContent = `${signo}$${fmt(g.monto_usd)}`;
     tr.querySelector('.bs').textContent = fmt(g.monto_bs);
-    tr.querySelector('.editar').addEventListener('click', () => editar(g));
-    tr.querySelector('.borrar').addEventListener('click', () => borrar(g));
+    const acc = tr.querySelector('.fila-acciones');
+    if (g.facturas?.length) {
+      const clip = document.createElement('button');
+      clip.className = 'clip';
+      clip.title = 'Ver facturas';
+      clip.textContent = `📎 ${g.facturas.length}`;
+      clip.addEventListener('click', () => abrirVisor(g));
+      acc.append(clip);
+    }
+    acc.insertAdjacentHTML('beforeend', '<button class="icono editar" title="Editar">✎</button><button class="icono borrar" title="Borrar">✕</button>');
+    acc.querySelector('.editar').addEventListener('click', () => editar(g));
+    acc.querySelector('.borrar').addEventListener('click', () => borrar(g));
     tbody.append(tr);
   }
 }
 
 function pintar() {
+  $('#mes-titulo').textContent = nombreMes(estado.mes);
+  $('#exportar').href = `/api/gastos.csv?mes=${estado.mes}`;
   pintarResumen();
-  pintarMeses();
+  pintarCalendario();
   pintarCategorias();
+  pintarTendencia();
   pintarLista();
 }
 
 // ---------- Formulario ----------
 const form = $('#form-gasto');
 
+function tipoForm() {
+  return form.querySelector('input[name="tipo"]:checked').value;
+}
+
+function llenarCategorias(tipo, seleccion) {
+  const sel = $('#sel-categoria');
+  sel.innerHTML = '';
+  for (const c of estado.categorias[tipo] || []) sel.add(new Option(c, c));
+  if (seleccion) sel.value = seleccion;
+  form.dataset.tipo = tipo;
+  $('#btn-guardar').textContent = estado.editando ? 'Guardar cambios' : tipo === 'ingreso' ? 'Guardar ingreso' : 'Guardar egreso';
+  form.descripcion.placeholder = tipo === 'ingreso' ? '¿De dónde vino el dinero?' : '¿En qué gastaste?';
+}
+
+form.querySelectorAll('input[name="tipo"]').forEach((r) => r.addEventListener('change', () => llenarCategorias(tipoForm())));
+
 function pintarEquivalente() {
   const monto = Number(form.monto.value);
   const el = $('#equivalente');
   if (!monto || !estado.tasa) { el.textContent = ''; return; }
-  el.textContent = form.moneda.value === 'USD' ? `≈ Bs. ${fmt(monto * estado.tasa)}` : `≈ $${fmt(monto / estado.tasa)}`;
+  const enBs = form.moneda.value === 'USD' ? monto * estado.tasa : monto;
+  const enUsd = form.moneda.value === 'USD' ? monto : monto / estado.tasa;
+  el.textContent = form.moneda.value === 'USD'
+    ? `≈ Bs. ${fmt(enBs)}${estado.euro ? ` · €${fmt(enBs / estado.euro)}` : ''}`
+    : `≈ $${fmt(enUsd)}${estado.euro ? ` · €${fmt(enBs / estado.euro)}` : ''}`;
 }
 form.monto.addEventListener('input', pintarEquivalente);
 form.moneda.addEventListener('change', pintarEquivalente);
@@ -177,29 +422,113 @@ function limpiarForm() {
   estado.editando = null;
   form.descripcion.value = '';
   form.monto.value = '';
-  form.fecha.value = estado.hoy;
-  $('#form-titulo').textContent = 'Registrar gasto';
-  $('#btn-guardar').textContent = 'Guardar gasto';
+  form.fecha.value = estado.dia || estado.hoy;
+  estado.fotosPendientes.forEach((f) => URL.revokeObjectURL(f.url));
+  estado.fotosPendientes = [];
+  pintarPreviews();
+  $('#form-titulo').textContent = 'Registrar movimiento';
   $('#cancelar-edicion').hidden = true;
+  llenarCategorias(tipoForm(), $('#sel-categoria').value);
   pintarEquivalente();
 }
 
 function editar(g) {
   estado.editando = g.id;
+  form.querySelector(`input[name="tipo"][value="${tipoDe(g)}"]`).checked = true;
+  llenarCategorias(tipoDe(g), g.categoria);
   form.descripcion.value = g.descripcion;
   form.monto.value = g.monto;
   form.moneda.value = g.moneda;
-  form.categoria.value = g.categoria;
   form.metodo_pago.value = g.metodo_pago;
   form.fecha.value = g.fecha;
-  $('#form-titulo').textContent = 'Editar gasto';
-  $('#btn-guardar').textContent = 'Guardar cambios';
+  $('#form-titulo').textContent = 'Editar movimiento';
   $('#cancelar-edicion').hidden = false;
   pintarEquivalente();
-  form.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  $('#card-form').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 $('#cancelar-edicion').addEventListener('click', limpiarForm);
 
+// ---------- Fotos de facturas ----------
+async function comprimir(file) {
+  const bmp = await createImageBitmap(file).catch(() => null);
+  if (!bmp) throw new Error(`No se pudo leer ${file.name}`);
+  let lado = 1600;
+  let calidad = 0.75;
+  for (let intento = 0; intento < 6; intento++) {
+    const escala = Math.min(1, lado / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas');
+    c.width = Math.round(bmp.width * escala);
+    c.height = Math.round(bmp.height * escala);
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', calidad));
+    const datos = await new Promise((r) => {
+      const fr = new FileReader();
+      fr.onload = () => r(String(fr.result).split(',')[1]);
+      fr.readAsDataURL(blob);
+    });
+    if (datos.length <= 1_300_000) return { mime: 'image/jpeg', datos, url: URL.createObjectURL(blob) };
+    lado *= 0.8;
+    calidad = Math.max(0.5, calidad - 0.08);
+  }
+  throw new Error(`La foto ${file.name} es demasiado grande`);
+}
+
+$('#input-fotos').addEventListener('change', async (e) => {
+  const archivos = [...e.target.files];
+  e.target.value = '';
+  for (const f of archivos) {
+    if (estado.fotosPendientes.length >= 5) { aviso('Máximo 5 fotos por movimiento.'); break; }
+    try {
+      estado.fotosPendientes.push(await comprimir(f));
+    } catch (ex) {
+      aviso(ex.message);
+    }
+  }
+  pintarPreviews();
+});
+
+function pintarPreviews() {
+  const cont = $('#previews');
+  cont.innerHTML = '';
+  estado.fotosPendientes.forEach((f, i) => {
+    const d = document.createElement('div');
+    d.className = 'preview';
+    d.innerHTML = `<img alt="Factura ${i + 1}" src="${f.url}"><button type="button" aria-label="Quitar foto">✕</button>`;
+    d.querySelector('button').addEventListener('click', () => {
+      URL.revokeObjectURL(f.url);
+      estado.fotosPendientes.splice(i, 1);
+      pintarPreviews();
+    });
+    cont.append(d);
+  });
+}
+
+function abrirVisor(g) {
+  $('#visor-titulo').textContent = `Facturas · ${g.descripcion}`;
+  const cont = $('#visor-fotos');
+  cont.innerHTML = '';
+  g.facturas.forEach((id, i) => {
+    const d = document.createElement('div');
+    d.className = 'visor-foto';
+    d.innerHTML = `<img alt="Factura ${i + 1}" src="/api/facturas/${id}" loading="lazy">
+      <div><a class="btn-link" href="/api/facturas/${id}" target="_blank" rel="noopener">Abrir en tamaño completo</a>
+      <button type="button" class="btn-link" style="color:var(--rojo)">Eliminar foto</button></div>`;
+    d.querySelector('button').addEventListener('click', async () => {
+      if (!confirm('¿Eliminar esta foto?')) return;
+      await api(`/api/facturas/${id}`, { method: 'DELETE' });
+      g.facturas = g.facturas.filter((x) => x !== id);
+      d.remove();
+      if (!g.facturas.length) $('#visor').close();
+      pintarLista();
+    });
+    cont.append(d);
+  });
+  $('#visor').showModal();
+}
+$('#visor-cerrar').addEventListener('click', () => $('#visor').close());
+$('#visor').addEventListener('click', (e) => { if (e.target === e.currentTarget) e.currentTarget.close(); });
+
+// ---------- Guardar / borrar ----------
 form.addEventListener('submit', async (e) => {
   e.preventDefault();
   const btn = $('#btn-guardar');
@@ -207,14 +536,19 @@ form.addEventListener('submit', async (e) => {
   aviso('');
   const datos = Object.fromEntries(new FormData(form));
   try {
-    if (estado.editando) {
-      await api(`/api/gastos/${estado.editando}`, { method: 'PUT', body: JSON.stringify(datos) });
-    } else {
-      await api('/api/gastos', { method: 'POST', body: JSON.stringify(datos) });
+    const mov = estado.editando
+      ? await api(`/api/gastos/${estado.editando}`, { method: 'PUT', body: JSON.stringify(datos) })
+      : await api('/api/gastos', { method: 'POST', body: JSON.stringify(datos) });
+    for (const f of estado.fotosPendientes) {
+      try {
+        await api(`/api/gastos/${mov.id}/facturas`, { method: 'POST', body: JSON.stringify({ mime: f.mime, datos: f.datos }) });
+      } catch (ex) {
+        aviso(`El movimiento se guardó, pero una foto falló: ${ex.message}`);
+      }
     }
     estado.mes = datos.fecha.slice(0, 7);
     limpiarForm();
-    await cargarGastos();
+    await cargarMovimientos();
   } catch (ex) {
     aviso(`No se pudo guardar: ${ex.message}`);
   } finally {
@@ -223,19 +557,27 @@ form.addEventListener('submit', async (e) => {
 });
 
 async function borrar(g) {
-  if (!confirm(`¿Borrar "${g.descripcion}"?`)) return;
+  if (!confirm(`¿Borrar "${g.descripcion}"?${g.facturas?.length ? ' También se borrarán sus fotos.' : ''}`)) return;
   try {
     await api(`/api/gastos/${g.id}`, { method: 'DELETE' });
     if (estado.editando === g.id) limpiarForm();
-    await cargarGastos();
+    await cargarMovimientos();
   } catch (ex) {
     aviso(`No se pudo borrar: ${ex.message}`);
   }
 }
 
-$('#sel-mes').addEventListener('change', (e) => {
-  estado.mes = e.target.value;
-  pintar();
+// ---------- Navegación y filtros ----------
+$('#mes-ant').addEventListener('click', () => { estado.mes = moverMes(estado.mes, -1); estado.dia = null; pintar(); });
+$('#mes-sig').addEventListener('click', () => { estado.mes = moverMes(estado.mes, 1); estado.dia = null; pintar(); });
+$('#mes-hoy').addEventListener('click', () => { estado.mes = estado.hoy.slice(0, 7); estado.dia = null; pintar(); });
+$('#limpiar-dia').addEventListener('click', () => { estado.dia = null; pintar(); });
+document.querySelectorAll('input[name="filtro"]').forEach((r) => r.addEventListener('change', (e) => { estado.filtro = e.target.value; pintarLista(); }));
+
+let tResize;
+addEventListener('resize', () => {
+  clearTimeout(tResize);
+  tResize = setTimeout(() => { if (estado.mes) pintarTendencia(); }, 150);
 });
 
 // ---------- Inicio ----------
@@ -245,15 +587,14 @@ async function iniciar() {
   const cfg = await api('/api/config');
   estado.hoy = cfg.hoy;
   estado.mes = estado.mes || cfg.hoy.slice(0, 7);
-  const selCat = $('#sel-categoria');
+  estado.categorias = Array.isArray(cfg.categorias) ? { egreso: cfg.categorias, ingreso: cfg.categorias } : cfg.categorias;
   const selMet = $('#sel-metodo');
-  if (!selCat.options.length) {
-    cfg.categorias.forEach((c) => selCat.add(new Option(c, c)));
-    cfg.metodos.forEach((m) => selMet.add(new Option(m, m)));
-  }
+  if (!selMet.options.length) cfg.metodos.forEach((m) => selMet.add(new Option(m, m)));
   form.fecha.max = cfg.hoy;
+  llenarCategorias('egreso');
   limpiarForm();
-  await Promise.all([cargarTasa(), cargarGastos()]);
+  pintar();
+  await Promise.all([cargarTasa(), cargarMovimientos()]);
 }
 
 (async () => {
@@ -262,7 +603,7 @@ async function iniciar() {
     $('#btn-logout').hidden = !s.requiereLogin;
     if (s.requiereLogin && !s.autenticado) mostrarLogin();
     else await iniciar();
-  } catch (e) {
+  } catch {
     aviso('No se pudo conectar con el servidor.');
     $('#app').hidden = false;
   }

@@ -18,7 +18,8 @@ function d1Falso() {
 
 const TASA = 400;
 let llamadas = 0;
-const fetchFalso = async () => {
+const fetchFalso = async (url) => {
+  if (String(url).includes('euros')) return new Response(JSON.stringify({ promedio: 450, fechaActualizacion: hoyEn() + 'T00:00:00-04:00' }));
   llamadas++;
   return new Response(JSON.stringify({ promedio: TASA, fechaActualizacion: hoyEn() + 'T00:00:00-04:00' }));
 };
@@ -34,6 +35,7 @@ test('sirve archivos estáticos', async () => {
 test('tasa BCV con caché', async () => {
   const t = await (await llamar('/api/tasa')).json();
   assert.equal(t.tasa, TASA);
+  assert.equal(t.euro.tasa, 450);
   await llamar('/api/tasa');
   assert.equal(llamadas, 1, 'la segunda consulta debe salir de la caché');
 });
@@ -69,4 +71,20 @@ test('login con contraseña', async () => {
   const cookie = ok.headers.get('set-cookie').split(';')[0];
   assert.equal((await llamar('/api/gastos', { headers: { cookie } }, e)).status, 200);
   assert.equal((await llamar('/api/gastos', { headers: { cookie: cookie + 'x' } }, e)).status, 401);
+});
+
+test('ingresos y fotos en el Worker', async () => {
+  const g = await (await llamar('/api/gastos', { method: 'POST', body: JSON.stringify({ tipo: 'ingreso', descripcion: 'Venta', monto: 20, moneda: 'USD', categoria: 'Ventas' }) })).json();
+  assert.equal(g.tipo, 'ingreso');
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  const sub = await llamar(`/api/gastos/${g.id}/facturas`, { method: 'POST', body: JSON.stringify({ mime: 'image/png', datos: png }) });
+  assert.equal(sub.status, 201);
+  const { id } = await sub.json();
+  const img = await llamar(`/api/facturas/${id}`);
+  assert.equal(img.headers.get('content-type'), 'image/png');
+  assert.equal(new Uint8Array(await img.arrayBuffer()).length, 70);
+  const lista = await (await llamar('/api/gastos')).json();
+  assert.deepEqual(lista.find((x) => x.id === g.id).facturas, [id]);
+  await llamar(`/api/gastos/${g.id}`, { method: 'DELETE' });
+  assert.equal((await llamar(`/api/facturas/${id}`)).status, 404);
 });

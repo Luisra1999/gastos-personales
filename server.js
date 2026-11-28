@@ -5,6 +5,7 @@ import { abrirDb } from './src/db.js';
 import { crearServicioTasa } from './src/tasa.js';
 import { crearAuth } from './src/auth.js';
 import { crearApp } from './src/app.js';
+import { URL_TASA, URL_TASA_EUR } from './src/logic.js';
 
 const raiz = dirname(fileURLToPath(import.meta.url));
 
@@ -21,12 +22,14 @@ const PORT = Number(process.env.PORT) || 3000;
 const DB_PATH = process.env.DB_PATH || join(raiz, 'data', 'gastos.db');
 
 const store = abrirDb(DB_PATH);
-const tasas = crearServicioTasa(store, { url: process.env.BCV_API_URL || 'https://ve.dolarapi.com/v1/dolares/oficial' });
+const tasas = crearServicioTasa(store, { url: process.env.BCV_API_URL || URL_TASA });
+const tasasEur = crearServicioTasa(store.euro, { url: process.env.BCV_API_URL_EUR || URL_TASA_EUR });
 const auth = crearAuth({ password: process.env.APP_PASSWORD, secret: process.env.SESSION_SECRET });
 
 const server = crearApp({
   store,
   tasas,
+  tasasEur,
   auth,
   publicDir: join(raiz, 'public'),
   zona: process.env.TZ_APP || 'America/Caracas',

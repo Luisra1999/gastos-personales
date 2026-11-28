@@ -1,13 +1,21 @@
 // Lógica compartida entre el servidor Node (local) y el Worker de Cloudflare (nube).
 
-export const CATEGORIAS = ['Comida', 'Mercado', 'Transporte', 'Hogar', 'Servicios', 'Salud', 'Educación', 'Ocio', 'Compras', 'Trading', 'Otros'];
+export const TIPOS = ['egreso', 'ingreso'];
+export const CATEGORIAS_POR_TIPO = {
+  egreso: ['Comida', 'Mercado', 'Transporte', 'Hogar', 'Servicios', 'Salud', 'Educación', 'Ocio', 'Compras', 'Trading', 'Otros'],
+  ingreso: ['Sueldo', 'Freelance', 'Ventas', 'Trading', 'Inversiones', 'Remesas', 'Regalos', 'Reembolsos', 'Otros ingresos'],
+};
+// Compatibilidad: categorías de egresos.
+export const CATEGORIAS = CATEGORIAS_POR_TIPO.egreso;
 export const METODOS = ['Efectivo', 'Pago móvil', 'Tarjeta', 'Zelle', 'Binance', 'Transferencia', 'Otro'];
 export const MONEDAS = ['USD', 'VES'];
 export const URL_TASA = 'https://ve.dolarapi.com/v1/dolares/oficial';
+export const URL_TASA_EUR = 'https://ve.dolarapi.com/v1/euros/oficial';
 
 export const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS gastos (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tipo TEXT NOT NULL DEFAULT 'egreso' CHECK (tipo IN ('ingreso', 'egreso')),
     fecha TEXT NOT NULL,
     descripcion TEXT NOT NULL,
     categoria TEXT NOT NULL,
@@ -25,7 +33,27 @@ export const SCHEMA = [
     valor REAL NOT NULL,
     obtenida_en TEXT NOT NULL DEFAULT (datetime('now'))
   )`,
+  `CREATE TABLE IF NOT EXISTS tasas_eur (
+    fecha TEXT PRIMARY KEY,
+    valor REAL NOT NULL,
+    obtenida_en TEXT NOT NULL DEFAULT (datetime('now'))
+  )`,
+  `CREATE TABLE IF NOT EXISTS facturas (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    gasto_id INTEGER NOT NULL,
+    mime TEXT NOT NULL,
+    datos TEXT NOT NULL,
+    creado_en TEXT NOT NULL DEFAULT (datetime('now'))
+  )`,
+  'CREATE INDEX IF NOT EXISTS idx_facturas_gasto ON facturas (gasto_id)',
 ];
+
+// Cambios para bases de datos creadas con versiones anteriores.
+// Se ejecutan uno por uno; si la columna ya existe, el error se ignora.
+export const MIGRACIONES = [
+  "ALTER TABLE gastos ADD COLUMN tipo TEXT NOT NULL DEFAULT 'egreso' CHECK (tipo IN ('ingreso', 'egreso'))",
+];
+export const esErrorColumnaDuplicada = (err) => /duplicate column/i.test(String(err?.message || err));
 
 export const r2 = (n) => Math.round(n * 100) / 100;
 
@@ -35,10 +63,12 @@ export function hoyEn(zona = 'America/Caracas') {
 
 export function validarGasto(b, hoy) {
   const errores = [];
+  const tipo = TIPOS.includes(b.tipo) ? b.tipo : 'egreso';
   const descripcion = String(b.descripcion ?? '').trim().slice(0, 200);
   const monto = r2(Number(String(b.monto ?? '').replace(',', '.')));
   const moneda = MONEDAS.includes(b.moneda) ? b.moneda : null;
-  const categoria = CATEGORIAS.includes(b.categoria) ? b.categoria : 'Otros';
+  const cats = CATEGORIAS_POR_TIPO[tipo];
+  const categoria = cats.includes(b.categoria) ? b.categoria : cats[cats.length - 1];
   const metodo_pago = METODOS.includes(b.metodo_pago) ? b.metodo_pago : 'Otro';
   const fecha = /^\d{4}-\d{2}-\d{2}$/.test(b.fecha ?? '') ? b.fecha : hoy;
 
@@ -46,7 +76,7 @@ export function validarGasto(b, hoy) {
   if (!(monto > 0)) errores.push('El monto debe ser mayor que cero');
   if (!moneda) errores.push('La moneda debe ser USD o VES');
   if (fecha > hoy) errores.push('La fecha no puede ser futura');
-  return { errores, gasto: { descripcion, monto, moneda, categoria, metodo_pago, fecha } };
+  return { errores, gasto: { tipo, descripcion, monto, moneda, categoria, metodo_pago, fecha } };
 }
 
 export function convertir(gasto, tasa) {
@@ -60,7 +90,7 @@ export function convertir(gasto, tasa) {
 }
 
 export function aCsv(gastos) {
-  const cols = ['id', 'fecha', 'descripcion', 'categoria', 'metodo_pago', 'moneda', 'monto', 'tasa_bcv', 'monto_usd', 'monto_bs'];
+  const cols = ['id', 'tipo', 'fecha', 'descripcion', 'categoria', 'metodo_pago', 'moneda', 'monto', 'tasa_bcv', 'monto_usd', 'monto_bs'];
   const esc = (v) => {
     const s = String(v ?? '');
     return /[",\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
@@ -74,4 +104,33 @@ export function parsearTasa(data, ahora = Date.now()) {
   if (!(valor > 0)) throw new Error('Respuesta sin tasa válida');
   const fecha = String(data.fechaActualizacion || new Date(ahora).toISOString()).slice(0, 10);
   return { valor, fecha };
+}
+
+// ---------- Fotos de facturas ----------
+// Las fotos llegan ya comprimidas desde el navegador y se guardan en base64 en la base de datos.
+export const FACTURA_MIMES = ['image/jpeg', 'image/png', 'image/webp'];
+export const FACTURA_MAX_B64 = 1_400_000; // ~1 MB de imagen (D1 admite hasta 2 MB por valor)
+export const FACTURAS_POR_MOVIMIENTO = 5;
+
+export function validarFactura(b) {
+  const mime = FACTURA_MIMES.includes(b?.mime) ? b.mime : null;
+  const datos = typeof b?.datos === 'string' ? b.datos.replace(/^data:[^,]+,/, '') : '';
+  if (!mime) return { error: 'Formato de imagen no soportado (usa JPG, PNG o WebP)' };
+  if (!datos || !/^[A-Za-z0-9+/]+={0,2}$/.test(datos)) return { error: 'Imagen inválida' };
+  if (datos.length > FACTURA_MAX_B64) return { error: 'La imagen es demasiado grande (máx. ~1 MB)' };
+  return { factura: { mime, datos } };
+}
+
+// Agrega a cada movimiento la lista de ids de sus facturas.
+export function adjuntarFacturas(gastos, filas) {
+  const por = {};
+  for (const f of filas) (por[f.gasto_id] ||= []).push(f.id);
+  return gastos.map((g) => ({ ...g, facturas: por[g.id] || [] }));
+}
+
+export function base64ABytes(b64) {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
 }

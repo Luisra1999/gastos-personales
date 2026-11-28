@@ -1,7 +1,8 @@
 // Versión para Cloudflare Workers + D1 (hosting gratis).
 // Los archivos de /public los sirve Cloudflare directamente; este Worker solo atiende /api/*.
 
-import { CATEGORIAS, METODOS, SCHEMA, URL_TASA, hoyEn, validarGasto, convertir, aCsv, parsearTasa } from './logic.js';
+import { CATEGORIAS_POR_TIPO, METODOS, SCHEMA, MIGRACIONES, esErrorColumnaDuplicada, URL_TASA, URL_TASA_EUR, hoyEn, validarGasto, convertir, aCsv, parsearTasa,
+  validarFactura, adjuntarFacturas, base64ABytes, FACTURAS_POR_MOVIMIENTO } from './logic.js';
 
 const COOKIE = 'gastos_sesion';
 const DURACION_S = 60 * 60 * 24 * 30;
@@ -12,6 +13,13 @@ let schemaListo = false;
 async function asegurarSchema(db) {
   if (schemaListo) return;
   await db.batch(SCHEMA.map((sql) => db.prepare(sql)));
+  for (const sql of MIGRACIONES) {
+    try {
+      await db.prepare(sql).run();
+    } catch (err) {
+      if (!esErrorColumnaDuplicada(err)) throw err;
+    }
+  }
   schemaListo = true;
 }
 
@@ -21,9 +29,9 @@ const json = (status, cuerpo, headers = {}) =>
     headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers },
   });
 
-async function leerJson(request) {
+async function leerJson(request, limite = 100_000) {
   const texto = await request.text();
-  if (texto.length > 100_000) throw Object.assign(new Error('Cuerpo demasiado grande'), { status: 413 });
+  if (texto.length > limite) throw Object.assign(new Error('Cuerpo demasiado grande'), { status: 413 });
   if (!texto) return {};
   try {
     return JSON.parse(texto);
@@ -74,18 +82,18 @@ function crearAuth(env) {
 }
 
 // ---------- Tasa BCV ----------
-async function tasaActual(env, fetchFn = fetch) {
+async function tasaActual(env, fetchFn = fetch, { tabla = 'tasas', url = env.BCV_API_URL || URL_TASA } = {}) {
   const db = env.DB;
-  const ultima = await db.prepare('SELECT fecha, valor, obtenida_en FROM tasas ORDER BY fecha DESC LIMIT 1').first();
+  const ultima = await db.prepare(`SELECT fecha, valor, obtenida_en FROM ${tabla} ORDER BY fecha DESC LIMIT 1`).first();
   const fresca = ultima && Date.now() - Date.parse(ultima.obtenida_en.replace(' ', 'T') + 'Z') < CACHE_TASA_MIN * 60_000;
   if (fresca) return { tasa: ultima.valor, fecha: ultima.fecha, fuente: 'BCV (vía DolarApi)', respaldo: false };
 
   try {
-    const res = await fetchFn(env.BCV_API_URL || URL_TASA, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(8000) });
+    const res = await fetchFn(url, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(8000) });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const { valor, fecha } = parsearTasa(await res.json());
     await db
-      .prepare(`INSERT INTO tasas (fecha, valor) VALUES (?, ?) ON CONFLICT(fecha) DO UPDATE SET valor = excluded.valor, obtenida_en = datetime('now')`)
+      .prepare(`INSERT INTO ${tabla} (fecha, valor) VALUES (?, ?) ON CONFLICT(fecha) DO UPDATE SET valor = excluded.valor, obtenida_en = datetime('now')`)
       .bind(fecha, valor)
       .run();
     return { tasa: valor, fecha, fuente: 'BCV (vía DolarApi)', respaldo: false };
@@ -104,14 +112,22 @@ async function tasaParaFecha(env, fecha, hoy, fetchFn) {
 }
 
 // ---------- Gastos ----------
-const COLS = 'fecha, descripcion, categoria, metodo_pago, moneda, monto, tasa_bcv, monto_usd, monto_bs';
-const valores = (g) => [g.fecha, g.descripcion, g.categoria, g.metodo_pago, g.moneda, g.monto, g.tasa_bcv, g.monto_usd, g.monto_bs];
+const COLS = 'tipo, fecha, descripcion, categoria, metodo_pago, moneda, monto, tasa_bcv, monto_usd, monto_bs';
+const valores = (g) => [g.tipo, g.fecha, g.descripcion, g.categoria, g.metodo_pago, g.moneda, g.monto, g.tasa_bcv, g.monto_usd, g.monto_bs];
 
 async function listar(db, mes) {
   const q = mes
     ? db.prepare('SELECT * FROM gastos WHERE substr(fecha, 1, 7) = ? ORDER BY fecha DESC, id DESC').bind(mes)
     : db.prepare('SELECT * FROM gastos ORDER BY fecha DESC, id DESC');
-  return (await q.all()).results;
+  const [gastos, facturas] = await Promise.all([q.all(), db.prepare('SELECT id, gasto_id FROM facturas ORDER BY id').all()]);
+  return adjuntarFacturas(gastos.results, facturas.results);
+}
+
+async function obtenerConFacturas(db, id) {
+  const g = await db.prepare('SELECT * FROM gastos WHERE id = ?').bind(id).first();
+  if (!g) return null;
+  const f = await db.prepare('SELECT id, gasto_id FROM facturas WHERE gasto_id = ? ORDER BY id').bind(id).all();
+  return adjuntarFacturas([g], f.results)[0];
 }
 
 async function manejarApi(request, env, fetchFn) {
@@ -137,8 +153,14 @@ async function manejarApi(request, env, fetchFn) {
   if (!(await auth.autenticado(request))) return json(401, { error: 'Inicia sesión' });
   await asegurarSchema(db);
 
-  if (ruta === '/api/config' && metodo === 'GET') return json(200, { categorias: CATEGORIAS, metodos: METODOS, hoy: hoyEn(zona) });
-  if (ruta === '/api/tasa' && metodo === 'GET') return json(200, await tasaActual(env, fetchFn));
+  if (ruta === '/api/config' && metodo === 'GET') return json(200, { categorias: CATEGORIAS_POR_TIPO, metodos: METODOS, hoy: hoyEn(zona) });
+  if (ruta === '/api/tasa' && metodo === 'GET') {
+    const [usd, eur] = await Promise.all([
+      tasaActual(env, fetchFn),
+      tasaActual(env, fetchFn, { tabla: 'tasas_eur', url: env.BCV_API_URL_EUR || URL_TASA_EUR }),
+    ]);
+    return json(200, { ...usd, euro: { tasa: eur.tasa, fecha: eur.fecha, respaldo: eur.respaldo } });
+  }
 
   if (ruta === '/api/gastos' && metodo === 'GET') {
     const mes = url.searchParams.get('mes');
@@ -162,19 +184,44 @@ async function manejarApi(request, env, fetchFn) {
     const { errores, gasto } = validarGasto(await leerJson(request), hoy);
     if (errores.length) return json(400, { error: errores.join('. ') });
     const g = convertir(gasto, await tasaParaFecha(env, gasto.fecha, hoy, fetchFn));
-    const creado = await db.prepare(`INSERT INTO gastos (${COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`).bind(...valores(g)).first();
-    return json(201, creado);
+    const creado = await db.prepare(`INSERT INTO gastos (${COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`).bind(...valores(g)).first();
+    return json(201, { ...creado, facturas: [] });
+  }
+
+  const mf = ruta.match(/^\/api\/gastos\/(\d+)\/facturas$/);
+  if (mf && metodo === 'POST') {
+    const gastoId = Number(mf[1]);
+    if (!(await db.prepare('SELECT id FROM gastos WHERE id = ?').bind(gastoId).first())) return json(404, { error: 'Movimiento no encontrado' });
+    const { n } = await db.prepare('SELECT COUNT(*) AS n FROM facturas WHERE gasto_id = ?').bind(gastoId).first();
+    if (n >= FACTURAS_POR_MOVIMIENTO) return json(400, { error: `Máximo ${FACTURAS_POR_MOVIMIENTO} fotos por movimiento` });
+    const { error, factura } = validarFactura(await leerJson(request, 2_000_000));
+    if (error) return json(400, { error });
+    const fila = await db.prepare('INSERT INTO facturas (gasto_id, mime, datos) VALUES (?, ?, ?) RETURNING id').bind(gastoId, factura.mime, factura.datos).first();
+    return json(201, { id: fila.id, gasto_id: gastoId });
+  }
+
+  const fa = ruta.match(/^\/api\/facturas\/(\d+)$/);
+  if (fa) {
+    const f = await db.prepare('SELECT * FROM facturas WHERE id = ?').bind(Number(fa[1])).first();
+    if (!f) return json(404, { error: 'Factura no encontrada' });
+    if (metodo === 'GET') {
+      return new Response(base64ABytes(f.datos), { headers: { 'content-type': f.mime, 'cache-control': 'private, max-age=31536000, immutable' } });
+    }
+    if (metodo === 'DELETE') {
+      await db.prepare('DELETE FROM facturas WHERE id = ?').bind(f.id).run();
+      return json(200, { ok: true });
+    }
   }
 
   const m = ruta.match(/^\/api\/gastos\/(\d+)$/);
   if (m) {
     const id = Number(m[1]);
-    const existente = await db.prepare('SELECT * FROM gastos WHERE id = ?').bind(id).first();
+    const existente = await obtenerConFacturas(db, id);
     if (!existente) return json(404, { error: 'Gasto no encontrado' });
 
     if (metodo === 'GET') return json(200, existente);
     if (metodo === 'DELETE') {
-      await db.prepare('DELETE FROM gastos WHERE id = ?').bind(id).run();
+      await db.batch([db.prepare('DELETE FROM facturas WHERE gasto_id = ?').bind(id), db.prepare('DELETE FROM gastos WHERE id = ?').bind(id)]);
       return json(200, { ok: true });
     }
     if (metodo === 'PUT') {
@@ -184,10 +231,10 @@ async function manejarApi(request, env, fetchFn) {
       const tasa = gasto.fecha === existente.fecha && existente.tasa_bcv ? existente.tasa_bcv : await tasaParaFecha(env, gasto.fecha, hoy, fetchFn);
       const g = convertir(gasto, tasa);
       const act = await db
-        .prepare(`UPDATE gastos SET fecha = ?, descripcion = ?, categoria = ?, metodo_pago = ?, moneda = ?, monto = ?, tasa_bcv = ?, monto_usd = ?, monto_bs = ? WHERE id = ? RETURNING *`)
+        .prepare(`UPDATE gastos SET tipo = ?, fecha = ?, descripcion = ?, categoria = ?, metodo_pago = ?, moneda = ?, monto = ?, tasa_bcv = ?, monto_usd = ?, monto_bs = ? WHERE id = ? RETURNING *`)
         .bind(...valores(g), id)
         .first();
-      return json(200, act);
+      return json(200, { ...act, facturas: existente.facturas });
     }
   }
 
