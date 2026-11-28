@@ -1,0 +1,16 @@
+{
+  "name": "gastos-bcv",
+  "version": "1.0.0",
+  "description": "App personal para registrar gastos en USD y bolívares con la tasa oficial del BCV",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server.js",
+    "dev": "node --disable-warning=ExperimentalWarning --watch server.js",
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "private": true
+}

@@ -1,0 +1,122 @@
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+import { abrirDb } from '../src/db.js';
+import { crearServicioTasa } from '../src/tasa.js';
+import { crearAuth } from '../src/auth.js';
+import { crearApp, hoyEn, validarGasto, convertir } from '../src/app.js';
+
+const publicDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'public');
+const TASA = 500;
+const fetchFalso = async () => ({ ok: true, json: async () => ({ promedio: TASA, fechaActualizacion: hoyEn() + 'T00:00:00-04:00' }) });
+
+function levantar({ password, fetchFn = fetchFalso } = {}) {
+  const store = abrirDb(':memory:');
+  const tasas = crearServicioTasa(store, { url: 'http://falso', fetchFn });
+  const auth = crearAuth({ password, secret: 'test' });
+  const server = crearApp({ store, tasas, auth, publicDir });
+  return new Promise((ok) => server.listen(0, () => ok({ server, store, base: `http://127.0.0.1:${server.address().port}` })));
+}
+
+let ctx;
+before(async () => { ctx = await levantar(); });
+after(() => { ctx.server.close(); ctx.store.cerrar(); });
+
+const post = (ruta, cuerpo, base = ctx.base, headers = {}) =>
+  fetch(base + ruta, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(cuerpo) });
+
+test('sirve la página principal', async () => {
+  const res = await fetch(ctx.base + '/');
+  assert.equal(res.status, 200);
+  assert.match(await res.text(), /Mis Gastos/);
+});
+
+test('no permite salir de la carpeta public', async () => {
+  const res = await fetch(ctx.base + '/..%2F..%2Fserver.js');
+  assert.equal(res.status, 404);
+});
+
+test('devuelve la tasa BCV', async () => {
+  const t = await (await fetch(ctx.base + '/api/tasa')).json();
+  assert.equal(t.tasa, TASA);
+  assert.equal(t.respaldo, false);
+});
+
+test('crea un gasto en bolívares y lo convierte a USD', async () => {
+  const res = await post('/api/gastos', { descripcion: 'Almuerzo', monto: '2500', moneda: 'VES', categoria: 'Comida', metodo_pago: 'Pago móvil' });
+  assert.equal(res.status, 201);
+  const g = await res.json();
+  assert.equal(g.monto_usd, 5);
+  assert.equal(g.monto_bs, 2500);
+  assert.equal(g.tasa_bcv, TASA);
+  assert.equal(g.fecha, hoyEn());
+});
+
+test('crea un gasto en USD y lo convierte a Bs', async () => {
+  const g = await (await post('/api/gastos', { descripcion: 'Gasolina', monto: '10,5', moneda: 'USD', categoria: 'Transporte' })).json();
+  assert.equal(g.monto, 10.5);
+  assert.equal(g.monto_bs, 5250);
+});
+
+test('rechaza datos inválidos', async () => {
+  const res = await post('/api/gastos', { descripcion: '', monto: '-3', moneda: 'EUR' });
+  assert.equal(res.status, 400);
+  const { error } = await res.json();
+  assert.match(error, /descripción/);
+  assert.match(error, /monto/);
+  assert.match(error, /moneda/);
+});
+
+test('lista, edita y borra gastos', async () => {
+  const lista = await (await fetch(ctx.base + '/api/gastos?mes=' + hoyEn().slice(0, 7))).json();
+  assert.ok(lista.length >= 2);
+  const id = lista[0].id;
+
+  const editado = await (await fetch(`${ctx.base}/api/gastos/${id}`, {
+    method: 'PUT', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ descripcion: 'Editado', monto: 20, moneda: 'USD', categoria: 'Ocio', metodo_pago: 'Zelle', fecha: lista[0].fecha }),
+  })).json();
+  assert.equal(editado.descripcion, 'Editado');
+  assert.equal(editado.monto_bs, 20 * TASA);
+
+  assert.equal((await fetch(`${ctx.base}/api/gastos/${id}`, { method: 'DELETE' })).status, 200);
+  assert.equal((await fetch(`${ctx.base}/api/gastos/${id}`)).status, 404);
+});
+
+test('exporta CSV', async () => {
+  const res = await fetch(ctx.base + '/api/gastos.csv');
+  assert.equal(res.status, 200);
+  assert.match(await res.text(), /^﻿?id,fecha,descripcion/);
+});
+
+test('usa la última tasa guardada si la API falla', async () => {
+  let falla = false;
+  const fetchFn = async (...a) => { if (falla) throw new Error('sin red'); return fetchFalso(...a); };
+  const c = await levantar({ fetchFn });
+  const tasas = crearServicioTasa(c.store, { url: 'x', fetchFn, ahora: () => Date.now() + 3_600_000 });
+  await (await fetch(c.base + '/api/tasa')).json(); // guarda la tasa
+  falla = true;
+  const t = await tasas.actual();
+  assert.equal(t.tasa, TASA);
+  assert.equal(t.respaldo, true);
+  c.server.close(); c.store.cerrar();
+});
+
+test('protege la API con contraseña', async () => {
+  const c = await levantar({ password: 'secreta' });
+  assert.equal((await fetch(c.base + '/api/gastos')).status, 401);
+  assert.equal((await post('/api/login', { password: 'mala' }, c.base)).status, 401);
+  const login = await post('/api/login', { password: 'secreta' }, c.base);
+  assert.equal(login.status, 200);
+  const cookie = login.headers.get('set-cookie').split(';')[0];
+  assert.equal((await fetch(c.base + '/api/gastos', { headers: { cookie } })).status, 200);
+  c.server.close(); c.store.cerrar();
+});
+
+test('validarGasto y convertir', () => {
+  const { errores, gasto } = validarGasto({ descripcion: ' x ', monto: '1.005', moneda: 'USD', fecha: '2099-01-01' }, '2026-01-01');
+  assert.deepEqual(errores, ['La fecha no puede ser futura']);
+  assert.equal(gasto.categoria, 'Otros');
+  assert.equal(convertir({ moneda: 'VES', monto: 100 }, 0).monto_usd, 0);
+});

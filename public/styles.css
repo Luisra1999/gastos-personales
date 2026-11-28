@@ -1,0 +1,91 @@
+:root {
+  --verde: #047857;
+  --verde-claro: #10b981;
+  --fondo: #f1f5f9;
+  --texto: #1e293b;
+  --muted: #64748b;
+  --borde: #e2e8f0;
+  --rojo: #dc2626;
+  --radio: 14px;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  color: var(--texto);
+  background: var(--fondo);
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; }
+[hidden] { display: none !important; }
+h1 { margin: 0; font-size: 1.9rem; }
+h2 { margin: 0; font-size: 1.1rem; }
+.muted { color: var(--muted); font-size: .9rem; }
+
+.container { max-width: 1080px; margin: 0 auto; padding: 24px 16px 48px; display: grid; gap: 20px; }
+
+.card { background: #fff; border-radius: var(--radio); box-shadow: 0 1px 3px rgba(15, 23, 42, .08); padding: 18px; }
+.card-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; }
+
+.header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 16px; }
+.tasa-card { background: var(--verde); color: #fff; border-radius: var(--radio); padding: 12px 20px; display: grid; }
+.tasa-label { font-size: .72rem; text-transform: uppercase; letter-spacing: .05em; opacity: .85; }
+.tasa-card strong { font-size: 1.6rem; }
+.tasa-fecha { font-size: .75rem; opacity: .85; }
+
+.aviso { background: #fef3c7; color: #78350f; padding: 10px 14px; border-radius: 10px; font-size: .9rem; }
+
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
+.stat { display: grid; gap: 2px; }
+.stat-label { font-size: .75rem; text-transform: uppercase; color: var(--muted); }
+.stat strong { font-size: 1.6rem; }
+
+.form-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; }
+.span-2 { grid-column: span 2; }
+input, select { font: inherit; padding: 9px 12px; border: 1px solid var(--borde); border-radius: 10px; background: #fff; width: 100%; }
+input:focus, select:focus { outline: 2px solid var(--verde-claro); outline-offset: -1px; }
+.equivalente { align-self: center; }
+
+.btn { font: inherit; border: 0; border-radius: 10px; padding: 10px 16px; cursor: pointer; font-weight: 600; }
+.btn-primary { background: var(--verde); color: #fff; }
+.btn-primary:hover { background: #065f46; }
+.btn:disabled { opacity: .55; cursor: default; }
+.btn-link { background: none; border: 0; color: var(--verde); cursor: pointer; font: inherit; font-size: .9rem; text-decoration: none; padding: 0; }
+.btn-link:hover { text-decoration: underline; }
+.acciones { display: flex; gap: 16px; }
+.select-sm { width: auto; padding: 5px 8px; font-size: .85rem; }
+
+.grid-2 { display: grid; grid-template-columns: 1fr 2fr; gap: 20px; align-items: start; }
+
+.cat { margin-bottom: 12px; }
+.cat-fila { display: flex; justify-content: space-between; font-size: .9rem; margin-bottom: 4px; }
+.barra { height: 8px; background: var(--fondo); border-radius: 99px; overflow: hidden; }
+.barra > div { height: 100%; background: var(--verde-claro); border-radius: 99px; }
+
+.tabla-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+th { text-align: left; color: var(--muted); font-weight: 500; padding: 8px 6px; border-bottom: 1px solid var(--borde); }
+td { padding: 9px 6px; border-bottom: 1px solid var(--borde); vertical-align: top; }
+tr:last-child td { border-bottom: 0; }
+.num { text-align: right; white-space: nowrap; }
+.sub { font-size: .75rem; color: var(--muted); }
+.fila-acciones { white-space: nowrap; text-align: right; }
+.icono { background: none; border: 0; cursor: pointer; padding: 2px 6px; font-size: 1rem; color: var(--muted); }
+.icono:hover { color: var(--verde); }
+.icono.borrar:hover { color: var(--rojo); }
+.nota { font-size: .75rem; color: var(--muted); margin: 12px 0 0; }
+
+.login { min-height: 100vh; display: grid; place-items: center; padding: 16px; }
+.login-card { width: min(360px, 100%); display: grid; gap: 12px; text-align: center; }
+.error { color: var(--rojo); font-size: .9rem; margin: 0; }
+
+@media (max-width: 800px) {
+  .grid-2 { grid-template-columns: 1fr; }
+  .form-grid { grid-template-columns: 1fr 1fr; }
+  .span-2 { grid-column: span 2; }
+}
+
+/* Evita que la tabla ensanche la página en pantallas pequeñas */
+.container > *, .grid-2 > * { min-width: 0; }
+@media (max-width: 520px) {
+  .stats { grid-template-columns: 1fr; }
+  .header { align-items: stretch; }
+  .tasa-card { width: 100%; }
+}
