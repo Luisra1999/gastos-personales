@@ -181,6 +181,27 @@
       </div>
     </section>
 
+    <!-- Vista Pareto 80/20 -->
+    <section class="card" id="pareto">
+      <div class="card-head card-head-wrap">
+        <h2>Vista Pareto · 80/20</h2>
+        <div class="segmented segmented-sm" role="radiogroup" aria-label="Agrupar por">
+          <label><input type="radio" name="pareto-por" value="categoria" checked><span>Categorías</span></label>
+          <label><input type="radio" name="pareto-por" value="descripcion"><span>Gastos puntuales</span></label>
+        </div>
+      </div>
+      <p class="pareto-resumen" id="pareto-resumen"></p>
+      <div class="pareto-barra" id="pareto-barra" aria-hidden="true"></div>
+      <div class="pareto-escala" aria-hidden="true"><span>0%</span><span class="m80">80%</span><span>100%</span></div>
+      <div class="tabla-wrap">
+        <table class="pareto-tabla">
+          <thead><tr><th>#</th><th id="pareto-col">Categoría</th><th class="num">Gastado</th><th class="num">% del total</th><th class="num">Acumulado</th></tr></thead>
+          <tbody id="pareto-lista"></tbody>
+        </table>
+      </div>
+      <p class="nota" id="pareto-nota"></p>
+    </section>
+
     <!-- Tendencia -->
     <section class="card">
       <div class="card-head">
@@ -207,7 +228,7 @@
         </div>
       </div>
       <div class="tabla-wrap">
-        <table>
+        <table class="tabla-mov">
           <thead>
             <tr><th>Fecha</th><th>Descripción</th><th>Categoría</th><th class="num">Monto</th><th class="num">USD</th><th class="num">Bs</th><th></th></tr>
           </thead>

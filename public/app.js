@@ -290,6 +290,94 @@ function pintarCategorias() {
   }
 }
 
+// ---------- Vista Pareto (80/20) ----------
+let paretoPor = 'categoria';
+
+// El diezmo es un compromiso, no un gasto a recortar: queda fuera del análisis.
+const FUERA_DE_PARETO = ['Diezmos y ofrendas'];
+
+function pintarPareto() {
+  const todosEgresos = delMes().filter((g) => tipoDe(g) === 'egreso');
+  const egresos = todosEgresos.filter((g) => !FUERA_DE_PARETO.includes(g.categoria));
+  const excluido = sumaUsd(todosEgresos) - sumaUsd(egresos);
+  const total = sumaUsd(egresos);
+  const grupos = {};
+  for (const g of egresos) {
+    // Por gasto puntual se agrupan descripciones iguales sin importar mayúsculas o espacios
+    const clave = paretoPor === 'categoria' ? g.categoria : g.descripcion.trim().toLowerCase().replace(/\s+/g, ' ');
+    const grp = (grupos[clave] ||= { nombre: paretoPor === 'categoria' ? g.categoria : g.descripcion.trim(), usd: 0, n: 0 });
+    grp.usd += g.monto_usd;
+    grp.n++;
+  }
+  const filas = Object.values(grupos).sort((a, b) => b.usd - a.usd);
+  // Los "pocos vitales": el grupo más pequeño, empezando por los mayores, que llega al 80% del gasto
+  let acum = 0;
+  let vitales = 0;
+  for (const f of filas) {
+    f.pct = total ? (f.usd / total) * 100 : 0;
+    acum += f.pct;
+    f.acum = acum;
+    if (acum - f.pct < 80) vitales++;
+    f.vital = acum - f.pct < 80;
+  }
+
+  $('#pareto-col').textContent = paretoPor === 'categoria' ? 'Categoría' : 'Gasto';
+  const barra = $('#pareto-barra');
+  const lista = $('#pareto-lista');
+  barra.innerHTML = '';
+  lista.innerHTML = '';
+
+  if (!filas.length) {
+    $('#pareto-resumen').textContent = `No hay gastos en ${nombreMes(estado.mes)} para analizar.`;
+    $('#pareto-nota').textContent = excluido > 0 ? `No incluye Diezmos y ofrendas (${usd(excluido)}).` : '';
+    return;
+  }
+
+  const nombresVitales = filas.filter((f) => f.vital).map((f) => `<strong>${esc(f.nombre)}</strong>`);
+  const listaNombres = nombresVitales.length > 1 ? `${nombresVitales.slice(0, -1).join(', ')} y ${nombresVitales.at(-1)}` : nombresVitales[0];
+  const pctVital = filas.filter((f) => f.vital).reduce((s, f) => s + f.pct, 0);
+  const usdVital = filas.filter((f) => f.vital).reduce((s, f) => s + f.usd, 0);
+  const que = paretoPor === 'categoria' ? 'categorías' : 'gastos';
+  if (filas.length < 3) {
+    $('#pareto-resumen').innerHTML = `En ${esc(nombreMes(estado.mes))} tus gastos están en ${filas.length === 1 ? 'un solo grupo' : 'dos grupos'}: ${listaNombres}. Registra más movimientos para que el análisis 80/20 sea útil.`;
+  } else {
+    $('#pareto-resumen').innerHTML = `El <strong>${fmt(pctVital, 0)}%</strong> de lo que gastaste en ${esc(nombreMes(estado.mes))} (${usd(usdVital)}) ` +
+      `se concentra en <strong>${vitales} de ${filas.length}</strong> ${que}: ${listaNombres}. ` +
+      `Si quieres gastar menos, <strong>empieza por ${vitales === 1 ? 'ahí' : 'esas'}</strong>: un 10% menos ahí te ahorra ≈ ${usd(usdVital * 0.1)} al mes.`;
+  }
+
+  // Barra 100% con el corte en 80%
+  for (const f of filas) {
+    const seg = document.createElement('div');
+    seg.className = `pareto-seg ${f.vital ? 'vital' : 'resto'}`;
+    seg.style.flex = `${Math.max(f.pct, 0.5)} 1 0`;
+    const html = `<strong>${esc(f.nombre)}</strong><br><b>${usd(f.usd)}</b> · ${fmt(f.pct, 1)}% del gasto<br>Acumulado: ${fmt(f.acum, 0)}%`;
+    seg.addEventListener('mousemove', (e) => mostrarTip(e, html));
+    seg.addEventListener('mouseleave', ocultarTip);
+    barra.append(seg);
+  }
+  barra.insertAdjacentHTML('beforeend', '<span class="pareto-marca"></span>');
+
+  // Tabla ordenada con la línea de corte
+  const mostrar = filas.slice(0, 12);
+  mostrar.forEach((f, i) => {
+    const tr = document.createElement('tr');
+    tr.className = f.vital ? 'vital' : 'resto';
+    tr.innerHTML = `<td>${i + 1}</td><td><span class="nom"></span>${f.vital && filas.length >= 3 ? '<span class="prio">Prioridad</span>' : ''}<div class="sub">${f.n} ${f.n === 1 ? 'movimiento' : 'movimientos'}</div></td>` +
+      `<td class="num">${usd(f.usd)}</td><td class="num">${fmt(f.pct, 1)}%</td>` +
+      `<td class="num"><span class="acum"><i><b style="width:${Math.min(100, f.acum)}%"></b></i>${fmt(f.acum, 0)}%</span></td>`;
+    tr.querySelector('.nom').textContent = f.nombre;
+    lista.append(tr);
+    if (f.vital && !mostrar[i + 1]?.vital && mostrar[i + 1]) {
+      lista.insertAdjacentHTML('beforeend', '<tr class="corte"><td colspan="5"><span>▲ Aquí se alcanza el 80% de tu gasto · el resto pesa poco</span></td></tr>');
+    }
+  });
+  $('#pareto-nota').textContent = (filas.length > 12 ? `Se muestran los 12 mayores de ${filas.length}. ` : '') +
+    (excluido > 0 ? `No incluye Diezmos y ofrendas (${usd(excluido)}): son un compromiso, no un gasto a recortar. ` : '') +
+    'La regla 80/20 te dice dónde mirar primero; los gastos pequeños y repetidos también suman, revísalos de vez en cuando.';
+}
+document.querySelectorAll('input[name="pareto-por"]').forEach((r) => r.addEventListener('change', (e) => { paretoPor = e.target.value; pintarPareto(); }));
+
 // ---------- Tendencia 6 meses (SVG) ----------
 function pintarTendencia() {
   const meses = [];
@@ -602,6 +690,7 @@ function pintar() {
   pintarResumen();
   pintarCalendario();
   pintarCategorias();
+  pintarPareto();
   pintarTendencia();
   pintarLista();
 }
