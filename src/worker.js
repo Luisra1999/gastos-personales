@@ -216,6 +216,20 @@ async function manejarApi(request, env, fetchFn) {
     return json(201, creado);
   }
   const mt = ruta.match(/^\/api\/trading\/(\d+)$/);
+  if (mt && metodo === 'PUT') {
+    const b = await leerJson(request);
+    if (!b.sin_egreso) return json(400, { error: 'Solo se puede marcar un depósito como saldo inicial' });
+    const m = await db.prepare('SELECT * FROM trading_movs WHERE id = ?').bind(Number(mt[1])).first();
+    if (!m || m.tipo !== 'deposito') return json(404, { error: 'Depósito no encontrado' });
+    if (m.gasto_id) {
+      await db.batch([
+        db.prepare('UPDATE trading_movs SET gasto_id = NULL WHERE id = ?').bind(m.id),
+        db.prepare('DELETE FROM facturas WHERE gasto_id = ?').bind(m.gasto_id),
+        db.prepare('DELETE FROM gastos WHERE id = ?').bind(m.gasto_id),
+      ]);
+    }
+    return json(200, await db.prepare('SELECT * FROM trading_movs WHERE id = ?').bind(m.id).first());
+  }
   if (mt && metodo === 'DELETE') {
     const m = await db.prepare('SELECT * FROM trading_movs WHERE id = ?').bind(Number(mt[1])).first();
     if (!m) return json(404, { error: 'Movimiento no encontrado' });

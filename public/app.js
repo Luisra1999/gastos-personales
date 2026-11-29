@@ -668,6 +668,9 @@ function pintarTrading() {
   const movs = estado.trading;
   const suma = (tipo) => movs.filter((m) => m.tipo === tipo).reduce((s, m) => s + Math.abs(m.monto_usd), 0);
   const dep = suma('deposito'), ret = suma('retiro'), gan = suma('ganancia'), per = suma('perdida');
+  // De tu bolsillo = depósitos que se anotaron como egreso; el resto es saldo inicial
+  const depBolsillo = movs.filter((m) => m.tipo === 'deposito' && m.gasto_id).reduce((s, m) => s + m.monto_usd, 0);
+  const saldoInicial = dep - depBolsillo;
   const saldo = dep - ret + gan - per;
   const pyg = gan - per;
   const delMesT = movs.filter((m) => m.fecha.slice(0, 7) === estado.mes);
@@ -678,27 +681,42 @@ function pintarTrading() {
   $('#trd-saldo-sub').textContent = estado.tasa && saldo ? `≈ Bs. ${fmt(saldo * estado.tasa)}` : '';
   $('#trd-pyg').textContent = conSigno(pyg);
   color($('#trd-pyg'), pyg);
-  $('#trd-pyg-sub').textContent = dep ? `${pyg >= 0 ? '+' : '−'}${fmt(Math.abs((pyg / dep) * 100), 1)}% sobre lo depositado` : '';
+  $('#trd-pyg-sub').textContent = dep ? `${pyg >= 0 ? '+' : '−'}${fmt(Math.abs((pyg / dep) * 100), 1)}% sobre el capital (${usd(dep)})` : '';
   $('#trd-mes-label').textContent = `Resultado ${nombreMes(estado.mes)}`;
   $('#trd-mes').textContent = conSigno(pygMes);
   color($('#trd-mes'), pygMes);
   $('#trd-mes-sub').textContent = pygMes < 0 ? 'Mes en pérdida: no cuentes con este dinero' : delMesT.length ? `${delMesT.length} movimiento(s)` : 'Sin movimientos';
-  $('#trd-rec').textContent = dep ? `${fmt((ret / dep) * 100, 0)}%` : '0%';
-  $('#trd-rec-sub').textContent = dep ? `Retiraste ${usd(ret)} de ${usd(dep)} depositados` : '';
+  $('#trd-rec').textContent = depBolsillo ? `${fmt((ret / depBolsillo) * 100, 0)}%` : ret ? `+${usd(ret)}` : '—';
+  $('#trd-rec-sub').textContent = depBolsillo
+    ? `Retiraste ${usd(ret)} de ${usd(depBolsillo)} que salieron de tu bolsillo`
+    : saldoInicial ? `Saldo inicial ${usd(saldoInicial)} (no se descontó de tus gastos)${ret ? ` · retiraste ${usd(ret)}` : ''}` : '';
 
   // Lista de movimientos
   const ul = $('#trd-movs');
   ul.innerHTML = '';
   $('#trd-vacio').hidden = movs.length > 0;
   for (const m of movs.slice(0, 10)) {
-    const t = TRD[m.tipo];
+    const inicial = m.tipo === 'deposito' && !m.gasto_id;
+    const t = inicial ? { nombre: 'Saldo inicial', tag: 'tag-ini' } : TRD[m.tipo];
     const li = document.createElement('li');
     const positivo = m.tipo === 'ganancia' || m.tipo === 'retiro';
     li.innerHTML = `<span class="f">${m.fecha}</span><span><span class="tag ${t.tag}">${t.nombre}</span><span class="nota"></span></span>` +
       `<span class="m ${m.tipo === 'ganancia' ? 'pos' : m.tipo === 'perdida' ? 'neg' : ''}">${m.moneda === 'VES' ? 'Bs. ' + fmt(m.monto) : usd(m.monto)}</span>` +
       `<button class="icono borrar" title="Borrar">✕</button>`;
     li.querySelector('.nota').textContent = m.nota;
-    li.querySelector('button').addEventListener('click', async () => {
+    if (m.tipo === 'deposito' && m.gasto_id) {
+      const b = document.createElement('button');
+      b.className = 'btn-link mini';
+      b.textContent = 'Era saldo previo';
+      b.title = 'Ese dinero ya estaba en la cuenta: quitarlo de tus egresos';
+      b.addEventListener('click', async () => {
+        if (!confirm('¿Este dinero ya estaba en la cuenta de trading?\n\nSe quitará el egreso de tus movimientos y quedará como saldo inicial.')) return;
+        await api(`/api/trading/${m.id}`, { method: 'PUT', body: JSON.stringify({ sin_egreso: true }) }).catch((ex) => aviso(ex.message));
+        await Promise.all([cargarTrading(), cargarMovimientos()]);
+      });
+      li.querySelector('.nota').after(b);
+    }
+    li.querySelector('.borrar').addEventListener('click', async () => {
       const extra = m.gasto_id ? `\nTambién se borrará su ${m.tipo === 'deposito' ? 'egreso' : 'ingreso'} de tus movimientos.` : '';
       if (!confirm(`¿Borrar este ${t.nombre.toLowerCase()}?${extra}`)) return;
       await api(`/api/trading/${m.id}`, { method: 'DELETE' }).catch((ex) => aviso(ex.message));
@@ -772,8 +790,12 @@ function abrirTrading(tipo) {
 }
 function actualizarDlgTrd() {
   const t = tipoTrd();
-  $('#trd-explica').innerHTML = TRD[t].explica;
-  $('#trd-guardar').textContent = `Guardar ${TRD[t].nombre.toLowerCase()}`;
+  const inicial = t === 'deposito' && formTrd.sin_egreso.checked;
+  $('#trd-check').hidden = t !== 'deposito';
+  $('#trd-explica').innerHTML = inicial
+    ? 'Dinero que <b>ya tenías en la cuenta</b>. Suma al saldo de trading, pero <b>no</b> se anota como egreso ni baja tu balance.'
+    : TRD[t].explica;
+  $('#trd-guardar').textContent = inicial ? 'Guardar saldo inicial' : `Guardar ${TRD[t].nombre.toLowerCase()}`;
   const monto = parsearMonto(formTrd.monto.value);
   $('#trd-prev').textContent = monto > 0
     ? formTrd.moneda.value === 'USD'
@@ -787,6 +809,7 @@ $('#trd-cerrar').addEventListener('click', () => $('#dlg-trading').close());
 formTrd.addEventListener('submit', async (e) => {
   e.preventDefault();
   const datos = Object.fromEntries(new FormData(formTrd));
+  datos.sin_egreso = formTrd.sin_egreso.checked && datos.tipo === 'deposito';
   try {
     await api('/api/trading', { method: 'POST', body: JSON.stringify(datos) });
     $('#dlg-trading').close();

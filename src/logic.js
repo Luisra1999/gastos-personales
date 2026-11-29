@@ -241,10 +241,12 @@ export function validarTrading(b, hoy) {
   const moneda = MONEDAS.includes(b.moneda) ? b.moneda : 'USD';
   const fecha = /^\d{4}-\d{2}-\d{2}$/.test(b.fecha ?? '') ? b.fecha : hoy;
   const nota = String(b.nota ?? '').trim().slice(0, 100);
+  // "Saldo inicial": dinero que ya estaba en la cuenta; suma al saldo pero no es un egreso personal
+  const sin_egreso = tipo === 'deposito' && (b.sin_egreso === true || b.sin_egreso === 'on' || b.sin_egreso === 'true');
   if (!tipo) errores.push('Tipo de movimiento inválido');
   if (!(monto > 0)) errores.push('El monto debe ser mayor que cero');
   if (fecha > hoy) errores.push('La fecha no puede ser futura');
-  return { errores, mov: { tipo, monto, moneda, fecha, nota } };
+  return { errores, mov: { tipo, monto, moneda, fecha, nota, sin_egreso } };
 }
 
 export function convertirTrading(m, tasa) {
@@ -257,6 +259,7 @@ export function convertirTrading(m, tasa) {
 // Movimiento personal que se crea junto con un depósito o retiro.
 export function gastoDeTrading(m) {
   if (m.tipo !== 'deposito' && m.tipo !== 'retiro') return null;
+  if (m.sin_egreso) return null;
   const deposito = m.tipo === 'deposito';
   const usd = Math.abs(m.monto_usd);
   return {

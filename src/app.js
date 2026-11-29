@@ -130,6 +130,13 @@ export function crearApp({ store, tasas, tasasEur, auth, publicDir, zona = 'Amer
       if (!store.borrarTrading(Number(mt[1]))) return enviar(res, 404, { error: 'Movimiento no encontrado' });
       return enviar(res, 200, { ok: true });
     }
+    if (mt && metodo === 'PUT') {
+      const b = await leerJson(req);
+      if (!b.sin_egreso) return enviar(res, 400, { error: 'Solo se puede marcar un depósito como saldo inicial' });
+      const m = store.marcarSaldoInicial(Number(mt[1]));
+      if (!m) return enviar(res, 404, { error: 'Depósito no encontrado' });
+      return enviar(res, 200, m);
+    }
 
     // ----- Ahorros -----
     if (ruta === '/api/ahorros' && metodo === 'GET') return enviar(res, 200, store.ahorros());

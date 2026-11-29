@@ -229,3 +229,18 @@ test('cuenta de trading: depósito = egreso, retiro = ingreso, resultados solo e
   const quedan = (await (await fetch(ctx.base + '/api/trading')).json()).movs;
   assert.equal(quedan.length, 2);
 });
+
+test('trading: saldo inicial no se descuenta y un depósito se puede convertir', async () => {
+  const antes = (await (await fetch(ctx.base + '/api/gastos')).json()).length;
+  const ini = await (await post('/api/trading', { tipo: 'deposito', monto: '500', moneda: 'USD', sin_egreso: true })).json();
+  assert.equal(ini.gasto_id, null, 'el saldo inicial no crea egreso');
+  const dep = await (await post('/api/trading', { tipo: 'deposito', monto: '120', moneda: 'USD' })).json();
+  assert.ok(dep.gasto_id);
+  assert.equal((await (await fetch(ctx.base + '/api/gastos')).json()).length, antes + 1);
+  const conv = await (await fetch(`${ctx.base}/api/trading/${dep.id}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sin_egreso: true }) })).json();
+  assert.equal(conv.gasto_id, null);
+  assert.equal((await fetch(`${ctx.base}/api/gastos/${dep.gasto_id}`)).status, 404, 'se quitó el egreso');
+  assert.equal((await (await fetch(ctx.base + '/api/gastos')).json()).length, antes);
+  await fetch(`${ctx.base}/api/trading/${ini.id}`, { method: 'DELETE' });
+  await fetch(`${ctx.base}/api/trading/${dep.id}`, { method: 'DELETE' });
+});

@@ -53,6 +53,7 @@ export function abrirDb(ruta) {
       VALUES (:fecha, :tipo, :moneda, :monto, :tasa_bcv, :monto_usd, :nota, :gasto_id)`),
     borrarTrading: db.prepare('DELETE FROM trading_movs WHERE id = ?'),
     borrarTradingDeGasto: db.prepare('DELETE FROM trading_movs WHERE gasto_id = ?'),
+    desvincularTrading: db.prepare('UPDATE trading_movs SET gasto_id = NULL WHERE id = ?'),
     guardarTasa: db.prepare(`INSERT INTO tasas (fecha, valor) VALUES (?, ?)
       ON CONFLICT(fecha) DO UPDATE SET valor = excluded.valor, obtenida_en = datetime('now')`),
     ultimaTasa: db.prepare('SELECT fecha, valor FROM tasas ORDER BY fecha DESC LIMIT 1'),
@@ -91,11 +92,24 @@ export function abrirDb(ruta) {
     tradingMovs: () => q.tradingMovs.all(),
     tradingMov: (id) => q.tradingMov.get(id),
     // Inserta el movimiento de trading y, si es depósito o retiro, su egreso/ingreso personal
+    // Convierte un depósito en saldo inicial: quita su egreso personal
+    marcarSaldoInicial: (id) => {
+      const m = q.tradingMov.get(id);
+      if (!m || m.tipo !== 'deposito') return null;
+      if (m.gasto_id) {
+        q.desvincularTrading.run(id);
+        q.borrarFacturasDe.run(m.gasto_id);
+        q.borrar.run(m.gasto_id);
+      }
+      return q.tradingMov.get(id);
+    },
     insertarTrading: (m, gasto) => {
       db.exec('BEGIN');
       try {
         const gasto_id = gasto ? Number(q.insertar.run(gasto).lastInsertRowid) : null;
-        const id = q.insertarTrading.run({ ...m, gasto_id }).lastInsertRowid;
+        const { sin_egreso, ...fila } = m;
+        void sin_egreso;
+        const id = q.insertarTrading.run({ ...fila, gasto_id }).lastInsertRowid;
         db.exec('COMMIT');
         return q.tradingMov.get(id);
       } catch (err) {

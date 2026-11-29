@@ -116,3 +116,12 @@ test('trading en el Worker', async () => {
   await llamar(`/api/trading/${dep.id}`, { method: 'DELETE' });
   assert.equal((await llamar(`/api/gastos/${dep.gasto_id}`)).status, 404);
 });
+
+test('trading en el Worker: convertir depósito en saldo inicial', async () => {
+  const dep = await (await llamar('/api/trading', { method: 'POST', body: JSON.stringify({ tipo: 'deposito', monto: 120, moneda: 'USD' }) })).json();
+  const r = await (await llamar(`/api/trading/${dep.id}`, { method: 'PUT', body: JSON.stringify({ sin_egreso: true }) })).json();
+  assert.equal(r.gasto_id, null);
+  assert.equal((await llamar(`/api/gastos/${dep.gasto_id}`)).status, 404);
+  const ini = await (await llamar('/api/trading', { method: 'POST', body: JSON.stringify({ tipo: 'deposito', monto: 50, moneda: 'USD', sin_egreso: true }) })).json();
+  assert.equal(ini.gasto_id, null);
+});

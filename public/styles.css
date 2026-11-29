@@ -167,6 +167,10 @@ input:focus, select:focus { outline: 2px solid var(--verde); outline-offset: -1p
 .tag-gan { background: #dcfce7; color: #166534; }
 .tag-per { background: #fee2e2; color: #991b1b; }
 .tag-trd { background: #e0e7ff; color: #3730a3; }
+.trd-check { display: flex; gap: 8px; align-items: flex-start; font-size: .84rem; color: #334155; cursor: pointer; }
+.trd-check input { width: auto; margin-top: 3px; }
+.tag-ini { background: #f1f5f9; color: #334155; }
+.trd-movs .mini { font-size: .72rem; margin-left: 8px; }
 .segmented-4 { display: grid; grid-template-columns: repeat(4, 1fr); margin: 0; }
 .segmented-4 span { text-align: center; padding: 7px 4px; font-size: .82rem; }
 .trd-explica { margin: 0; font-size: .82rem; background: #f8fafc; border-left: 3px solid #94a3b8; padding: 6px 10px; border-radius: 0 8px 8px 0; color: #334155; }
