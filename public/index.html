@@ -161,6 +161,30 @@
       <p id="metas-vacio" class="muted vacio" hidden>Aún no tienes metas. Crea una, por ejemplo un fondo de emergencia, y ve apartando poco a poco.</p>
     </section>
 
+    <!-- Cuenta de trading -->
+    <section class="card" id="trading">
+      <div class="card-head card-head-wrap">
+        <div>
+          <h2>📈 Cuenta de trading</h2>
+          <p class="muted trd-sub">Los depósitos cuentan como egreso y los retiros como ingreso. Ganancias y pérdidas solo mueven el saldo de la cuenta.</p>
+        </div>
+        <div class="trd-botones">
+          <button type="button" class="btn btn-sec btn-sm" data-trd="deposito">Depositar</button>
+          <button type="button" class="btn btn-sec btn-sm" data-trd="retiro">Retirar</button>
+          <button type="button" class="btn btn-primary btn-sm" data-trd="resultado">Registrar resultado</button>
+        </div>
+      </div>
+      <div class="trd-kpis">
+        <div class="trd-kpi"><span>Saldo de la cuenta</span><strong id="trd-saldo">$0,00</strong><small id="trd-saldo-sub"></small></div>
+        <div class="trd-kpi"><span>Resultado acumulado</span><strong id="trd-pyg">$0,00</strong><small id="trd-pyg-sub"></small></div>
+        <div class="trd-kpi"><span id="trd-mes-label">Resultado del mes</span><strong id="trd-mes">$0,00</strong><small id="trd-mes-sub"></small></div>
+        <div class="trd-kpi"><span>Recuperado</span><strong id="trd-rec">0%</strong><small id="trd-rec-sub"></small></div>
+      </div>
+      <div id="trd-grafico" class="trd-grafico"></div>
+      <ul id="trd-movs" class="trd-movs"></ul>
+      <p id="trd-vacio" class="muted vacio" hidden>Registra tu primer depósito para empezar a seguir tu cuenta.</p>
+    </section>
+
     <!-- Calendario + categorías -->
     <section class="grid-main">
       <div class="card">
@@ -266,6 +290,34 @@
         <p class="muted" id="aporte-prev"></p>
         <p class="error" id="aporte-error" hidden></p>
         <button type="submit" class="btn btn-primary btn-block" id="aporte-guardar">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Movimiento de trading -->
+  <dialog id="dlg-trading" class="dlg">
+    <form id="form-trading" method="dialog">
+      <div class="visor-head">
+        <strong>Cuenta de trading</strong>
+        <button type="button" class="icon-btn" id="trd-cerrar" aria-label="Cerrar">✕</button>
+      </div>
+      <div class="dlg-cuerpo">
+        <div class="segmented segmented-4" role="radiogroup" aria-label="Tipo">
+          <label><input type="radio" name="tipo" value="deposito"><span>Depósito</span></label>
+          <label><input type="radio" name="tipo" value="retiro"><span>Retiro</span></label>
+          <label><input type="radio" name="tipo" value="ganancia"><span>Ganancia</span></label>
+          <label><input type="radio" name="tipo" value="perdida"><span>Pérdida</span></label>
+        </div>
+        <p class="trd-explica" id="trd-explica"></p>
+        <div class="form-grid-2">
+          <input name="monto" type="text" inputmode="decimal" placeholder="Monto" required aria-label="Monto" autocomplete="off">
+          <select name="moneda" aria-label="Moneda"><option value="USD">USD ($)</option><option value="VES">Bolívares (Bs)</option></select>
+          <input name="fecha" type="date" required aria-label="Fecha">
+          <input name="nota" placeholder="Nota (ej. bróker, semana)" maxlength="100" aria-label="Nota">
+        </div>
+        <p class="muted" id="trd-prev"></p>
+        <p class="error" id="trd-error" hidden></p>
+        <button type="submit" class="btn btn-primary btn-block" id="trd-guardar">Guardar</button>
       </div>
     </form>
   </dialog>

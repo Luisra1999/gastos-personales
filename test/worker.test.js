@@ -101,3 +101,18 @@ test('ahorros en el Worker', async () => {
   assert.equal(ed.nombre, 'Navidad');
   assert.equal(ed.ahorrado, 2);
 });
+
+test('trading en el Worker', async () => {
+  const dep = await (await llamar('/api/trading', { method: 'POST', body: JSON.stringify({ tipo: 'deposito', monto: '40.000', moneda: 'VES' }) })).json();
+  assert.equal(dep.monto_usd, 100);
+  const g = await (await llamar(`/api/gastos/${dep.gasto_id}`)).json();
+  assert.equal(g.tipo, 'egreso');
+  assert.equal(g.monto_usd, 100);
+  const bad = await llamar('/api/trading', { method: 'POST', body: JSON.stringify({ tipo: 'perdida', monto: 150, moneda: 'USD' }) });
+  assert.equal(bad.status, 400);
+  await llamar('/api/trading', { method: 'POST', body: JSON.stringify({ tipo: 'ganancia', monto: 25, moneda: 'USD' }) });
+  const { movs } = await (await llamar('/api/trading')).json();
+  assert.equal(movs.reduce((s, m) => s + m.monto_usd, 0), 125);
+  await llamar(`/api/trading/${dep.id}`, { method: 'DELETE' });
+  assert.equal((await llamar(`/api/gastos/${dep.gasto_id}`)).status, 404);
+});

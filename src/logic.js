@@ -67,6 +67,18 @@ export const SCHEMA = [
     creado_en TEXT NOT NULL DEFAULT (datetime('now'))
   )`,
   'CREATE INDEX IF NOT EXISTS idx_aportes_meta ON aportes (meta_id)',
+  `CREATE TABLE IF NOT EXISTS trading_movs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    fecha TEXT NOT NULL,
+    tipo TEXT NOT NULL CHECK (tipo IN ('deposito', 'retiro', 'ganancia', 'perdida')),
+    moneda TEXT NOT NULL CHECK (moneda IN ('USD', 'VES')),
+    monto REAL NOT NULL CHECK (monto > 0),
+    tasa_bcv REAL NOT NULL DEFAULT 0,
+    monto_usd REAL NOT NULL DEFAULT 0,
+    nota TEXT NOT NULL DEFAULT '',
+    gasto_id INTEGER,
+    creado_en TEXT NOT NULL DEFAULT (datetime('now'))
+  )`,
 ];
 
 // ---------- Ahorros ----------
@@ -213,4 +225,58 @@ export function base64ABytes(b64) {
   const out = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
   return out;
+}
+
+// ---------- Cuenta de trading ----------
+// Depósito = egreso personal (el dinero queda en riesgo). Retiro = ingreso personal.
+// Ganancias y pérdidas solo cambian el saldo de la cuenta. monto_usd lleva el signo
+// del efecto sobre el saldo de la cuenta: depósito y ganancia suman; retiro y pérdida restan.
+export const TIPOS_TRADING = ['deposito', 'retiro', 'ganancia', 'perdida'];
+export const SQL_TRADING = 'SELECT * FROM trading_movs ORDER BY fecha DESC, id DESC';
+
+export function validarTrading(b, hoy) {
+  const errores = [];
+  const tipo = TIPOS_TRADING.includes(b.tipo) ? b.tipo : null;
+  const monto = r2(parsearMonto(b.monto));
+  const moneda = MONEDAS.includes(b.moneda) ? b.moneda : 'USD';
+  const fecha = /^\d{4}-\d{2}-\d{2}$/.test(b.fecha ?? '') ? b.fecha : hoy;
+  const nota = String(b.nota ?? '').trim().slice(0, 100);
+  if (!tipo) errores.push('Tipo de movimiento inválido');
+  if (!(monto > 0)) errores.push('El monto debe ser mayor que cero');
+  if (fecha > hoy) errores.push('La fecha no puede ser futura');
+  return { errores, mov: { tipo, monto, moneda, fecha, nota } };
+}
+
+export function convertirTrading(m, tasa) {
+  const t = Number(tasa) || 0;
+  const usd = m.moneda === 'USD' ? m.monto : t ? r2(m.monto / t) : 0;
+  const signo = m.tipo === 'retiro' || m.tipo === 'perdida' ? -1 : 1;
+  return { ...m, tasa_bcv: t, monto_usd: signo * usd };
+}
+
+// Movimiento personal que se crea junto con un depósito o retiro.
+export function gastoDeTrading(m) {
+  if (m.tipo !== 'deposito' && m.tipo !== 'retiro') return null;
+  const deposito = m.tipo === 'deposito';
+  const usd = Math.abs(m.monto_usd);
+  return {
+    tipo: deposito ? 'egreso' : 'ingreso',
+    fecha: m.fecha,
+    descripcion: (deposito ? 'Depósito a cuenta de trading' : 'Retiro de cuenta de trading') + (m.nota ? ` · ${m.nota}` : ''),
+    categoria: 'Trading',
+    metodo_pago: 'Transferencia',
+    moneda: m.moneda,
+    monto: m.monto,
+    tasa_bcv: m.tasa_bcv,
+    monto_usd: usd,
+    monto_bs: m.moneda === 'VES' ? m.monto : r2(usd * m.tasa_bcv),
+  };
+}
+
+export const saldoTrading = (movs) => r2(movs.reduce((s, m) => s + m.monto_usd, 0));
+
+// Marca los movimientos personales que vienen de la cuenta de trading.
+export function marcarTrading(gastos, idsTrading) {
+  const set = new Set(idsTrading.map((x) => x.gasto_id));
+  return gastos.map((g) => ({ ...g, trading: set.has(g.id) }));
 }

@@ -3,7 +3,8 @@
 
 import { CATEGORIAS_POR_TIPO, METODOS, SCHEMA, MIGRACIONES, esErrorColumnaDuplicada, URL_TASA, URL_TASA_EUR, hoyEn, validarGasto, convertir, aCsv, parsearTasa,
   validarFactura, adjuntarFacturas, base64ABytes, FACTURAS_POR_MOVIMIENTO,
-  validarMeta, validarAporte, convertirAporte, SQL_METAS, SQL_APORTES } from './logic.js';
+  validarMeta, validarAporte, convertirAporte, SQL_METAS, SQL_APORTES,
+  validarTrading, convertirTrading, gastoDeTrading, saldoTrading, SQL_TRADING, marcarTrading } from './logic.js';
 
 const COOKIE = 'gastos_sesion';
 const DURACION_S = 60 * 60 * 24 * 30;
@@ -120,8 +121,12 @@ async function listar(db, mes) {
   const q = mes
     ? db.prepare('SELECT * FROM gastos WHERE substr(fecha, 1, 7) = ? ORDER BY fecha DESC, id DESC').bind(mes)
     : db.prepare('SELECT * FROM gastos ORDER BY fecha DESC, id DESC');
-  const [gastos, facturas] = await Promise.all([q.all(), db.prepare('SELECT id, gasto_id FROM facturas ORDER BY id').all()]);
-  return adjuntarFacturas(gastos.results, facturas.results);
+  const [gastos, facturas, trad] = await Promise.all([
+    q.all(),
+    db.prepare('SELECT id, gasto_id FROM facturas ORDER BY id').all(),
+    db.prepare('SELECT gasto_id FROM trading_movs WHERE gasto_id IS NOT NULL').all(),
+  ]);
+  return marcarTrading(adjuntarFacturas(gastos.results, facturas.results), trad.results);
 }
 
 async function obtenerConFacturas(db, id) {
@@ -187,6 +192,37 @@ async function manejarApi(request, env, fetchFn) {
     const g = convertir(gasto, await tasaParaFecha(env, gasto.fecha, hoy, fetchFn));
     const creado = await db.prepare(`INSERT INTO gastos (${COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`).bind(...valores(g)).first();
     return json(201, { ...creado, facturas: [] });
+  }
+
+  // ----- Cuenta de trading -----
+  if (ruta === '/api/trading' && metodo === 'GET') return json(200, { movs: (await db.prepare(SQL_TRADING).all()).results });
+  if (ruta === '/api/trading' && metodo === 'POST') {
+    const hoy = hoyEn(zona);
+    const { errores, mov } = validarTrading(await leerJson(request), hoy);
+    if (errores.length) return json(400, { error: errores.join('. ') });
+    const m = convertirTrading(mov, await tasaParaFecha(env, mov.fecha, hoy, fetchFn));
+    const saldo = saldoTrading((await db.prepare('SELECT monto_usd FROM trading_movs').all()).results);
+    if ((m.tipo === 'retiro' || m.tipo === 'perdida') && saldo + m.monto_usd < -0.005) {
+      return json(400, { error: `El saldo de la cuenta es $${saldo.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}; no alcanza para ese ${m.tipo === 'retiro' ? 'retiro' : 'resultado'}` });
+    }
+    let gasto_id = null;
+    const g = gastoDeTrading(m);
+    if (g) {
+      const fila = await db.prepare(`INSERT INTO gastos (${COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`).bind(...valores(g)).first();
+      gasto_id = fila.id;
+    }
+    const creado = await db.prepare(`INSERT INTO trading_movs (fecha, tipo, moneda, monto, tasa_bcv, monto_usd, nota, gasto_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`)
+      .bind(m.fecha, m.tipo, m.moneda, m.monto, m.tasa_bcv, m.monto_usd, m.nota, gasto_id).first();
+    return json(201, creado);
+  }
+  const mt = ruta.match(/^\/api\/trading\/(\d+)$/);
+  if (mt && metodo === 'DELETE') {
+    const m = await db.prepare('SELECT * FROM trading_movs WHERE id = ?').bind(Number(mt[1])).first();
+    if (!m) return json(404, { error: 'Movimiento no encontrado' });
+    const ops = [db.prepare('DELETE FROM trading_movs WHERE id = ?').bind(m.id)];
+    if (m.gasto_id) ops.push(db.prepare('DELETE FROM facturas WHERE gasto_id = ?').bind(m.gasto_id), db.prepare('DELETE FROM gastos WHERE id = ?').bind(m.gasto_id));
+    await db.batch(ops);
+    return json(200, { ok: true });
   }
 
   // ----- Ahorros -----
@@ -273,7 +309,11 @@ async function manejarApi(request, env, fetchFn) {
 
     if (metodo === 'GET') return json(200, existente);
     if (metodo === 'DELETE') {
-      await db.batch([db.prepare('DELETE FROM facturas WHERE gasto_id = ?').bind(id), db.prepare('DELETE FROM gastos WHERE id = ?').bind(id)]);
+      await db.batch([
+        db.prepare('DELETE FROM facturas WHERE gasto_id = ?').bind(id),
+        db.prepare('DELETE FROM trading_movs WHERE gasto_id = ?').bind(id),
+        db.prepare('DELETE FROM gastos WHERE id = ?').bind(id),
+      ]);
       return json(200, { ok: true });
     }
     if (metodo === 'PUT') {

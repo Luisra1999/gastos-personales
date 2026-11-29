@@ -2,7 +2,8 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { join, extname, normalize } from 'node:path';
 import { CATEGORIAS_POR_TIPO, METODOS, hoyEn, validarGasto, convertir, aCsv, validarFactura, FACTURAS_POR_MOVIMIENTO,
-  validarMeta, validarAporte, convertirAporte } from './logic.js';
+  validarMeta, validarAporte, convertirAporte,
+  validarTrading, convertirTrading, gastoDeTrading, saldoTrading } from './logic.js';
 
 export { hoyEn, validarGasto, convertir } from './logic.js';
 
@@ -109,6 +110,25 @@ export function crearApp({ store, tasas, tasasEur, auth, publicDir, zona = 'Amer
       if (errores.length) return enviar(res, 400, { error: errores.join('. ') });
       const tasa = await tasas.paraFecha(gasto.fecha, hoy);
       return enviar(res, 201, store.insertar(convertir(gasto, tasa)));
+    }
+
+    // ----- Cuenta de trading -----
+    if (ruta === '/api/trading' && metodo === 'GET') return enviar(res, 200, { movs: store.tradingMovs() });
+    if (ruta === '/api/trading' && metodo === 'POST') {
+      const hoy = hoyEn(zona);
+      const { errores, mov } = validarTrading(await leerJson(req), hoy);
+      if (errores.length) return enviar(res, 400, { error: errores.join('. ') });
+      const m = convertirTrading(mov, await tasas.paraFecha(mov.fecha, hoy));
+      const saldo = saldoTrading(store.tradingMovs());
+      if ((m.tipo === 'retiro' || m.tipo === 'perdida') && saldo + m.monto_usd < -0.005) {
+        return enviar(res, 400, { error: `El saldo de la cuenta es $${saldo.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}; no alcanza para ese ${m.tipo === 'retiro' ? 'retiro' : 'resultado'}` });
+      }
+      return enviar(res, 201, store.insertarTrading(m, gastoDeTrading(m)));
+    }
+    const mt = ruta.match(/^\/api\/trading\/(\d+)$/);
+    if (mt && metodo === 'DELETE') {
+      if (!store.borrarTrading(Number(mt[1]))) return enviar(res, 404, { error: 'Movimiento no encontrado' });
+      return enviar(res, 200, { ok: true });
     }
 
     // ----- Ahorros -----

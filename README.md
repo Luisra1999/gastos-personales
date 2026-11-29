@@ -10,6 +10,7 @@ App personal para registrar tus **ingresos y egresos** en **dólares o bolívare
 - **Fotos de facturas**: adjunta fotos (se comprimen en el teléfono) y míralas desde la lista.
 - Tasa oficial del **dólar y del euro** del BCV.
 - **Vista Pareto 80/20**: qué pocas categorías o gastos se llevan el 80% de tu dinero (sin contar diezmos y ofrendas).
+- **Cuenta de trading**: los depósitos cuentan como egreso y los retiros como ingreso; ganancias y pérdidas solo mueven el saldo de la cuenta. Saldo, resultado acumulado y del mes, % recuperado y gráfico de evolución.
 - **Ahorros**: metas con barra de progreso, aportes y retiros en $ o Bs., y cuánto apartar al mes para llegar a tiempo.
 - **Palabra del día**: versículos sobre la buena administración del dinero (Reina-Valera 1909) y recordatorio del diezmo del mes.
 - Convierte automáticamente a USD y Bs con la tasa BCV vigente (y guarda la tasa usada en cada gasto).
@@ -115,6 +116,8 @@ test/              Tests con node:test
 | POST / PUT / DELETE | `/api/metas` · `/api/metas/:id` | Crear, editar o borrar una meta |
 | POST | `/api/metas/:id/aportes` | Aportar o retirar (`tipo`: `aporte` o `retiro`) |
 | DELETE | `/api/aportes/:id` | Borrar un movimiento de ahorro |
+| GET / POST | `/api/trading` | Movimientos de la cuenta de trading (`tipo`: `deposito`, `retiro`, `ganancia`, `perdida`) |
+| DELETE | `/api/trading/:id` | Borrar un movimiento de trading (y su egreso/ingreso vinculado) |
 
 Ejemplo para crear un gasto:
 

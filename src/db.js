@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 
-import { SCHEMA, MIGRACIONES, esErrorColumnaDuplicada, adjuntarFacturas, SQL_METAS, SQL_APORTES } from './logic.js';
+import { SCHEMA, MIGRACIONES, esErrorColumnaDuplicada, adjuntarFacturas, SQL_METAS, SQL_APORTES, SQL_TRADING, marcarTrading } from './logic.js';
 
 export { CATEGORIAS, CATEGORIAS_POR_TIPO, METODOS, MONEDAS } from './logic.js';
 
@@ -46,6 +46,13 @@ export function abrirDb(ruta) {
       VALUES (:meta_id, :fecha, :tipo, :moneda, :monto, :tasa_bcv, :monto_usd, :nota)`),
     aporte: db.prepare('SELECT * FROM aportes WHERE id = ?'),
     borrarAporte: db.prepare('DELETE FROM aportes WHERE id = ?'),
+    tradingMovs: db.prepare(SQL_TRADING),
+    tradingIds: db.prepare('SELECT gasto_id FROM trading_movs WHERE gasto_id IS NOT NULL'),
+    tradingMov: db.prepare('SELECT * FROM trading_movs WHERE id = ?'),
+    insertarTrading: db.prepare(`INSERT INTO trading_movs (fecha, tipo, moneda, monto, tasa_bcv, monto_usd, nota, gasto_id)
+      VALUES (:fecha, :tipo, :moneda, :monto, :tasa_bcv, :monto_usd, :nota, :gasto_id)`),
+    borrarTrading: db.prepare('DELETE FROM trading_movs WHERE id = ?'),
+    borrarTradingDeGasto: db.prepare('DELETE FROM trading_movs WHERE gasto_id = ?'),
     guardarTasa: db.prepare(`INSERT INTO tasas (fecha, valor) VALUES (?, ?)
       ON CONFLICT(fecha) DO UPDATE SET valor = excluded.valor, obtenida_en = datetime('now')`),
     ultimaTasa: db.prepare('SELECT fecha, valor FROM tasas ORDER BY fecha DESC LIMIT 1'),
@@ -57,7 +64,7 @@ export function abrirDb(ruta) {
 
   return {
     db,
-    listar: (mes) => adjuntarFacturas(mes ? q.listarMes.all(mes) : q.listar.all(), q.facturasIds.all()),
+    listar: (mes) => marcarTrading(adjuntarFacturas(mes ? q.listarMes.all(mes) : q.listar.all(), q.facturasIds.all()), q.tradingIds.all()),
     obtener: (id) => {
       const g = q.obtener.get(id);
       return g ? adjuntarFacturas([g], q.facturasIds.all())[0] : g;
@@ -66,6 +73,7 @@ export function abrirDb(ruta) {
     actualizar: (id, g) => (q.actualizar.run({ ...g, id }).changes ? q.obtener.get(id) : null),
     borrar: (id) => {
       q.borrarFacturasDe.run(id);
+      q.borrarTradingDeGasto.run(id);
       return q.borrar.run(id).changes > 0;
     },
     contarFacturas: (gastoId) => q.contarFacturas.get(gastoId).n,
@@ -80,6 +88,30 @@ export function abrirDb(ruta) {
     insertarAporte: (a) => q.aporte.get(q.insertarAporte.run(a).lastInsertRowid),
     aporte: (id) => q.aporte.get(id),
     borrarAporte: (id) => q.borrarAporte.run(id).changes > 0,
+    tradingMovs: () => q.tradingMovs.all(),
+    tradingMov: (id) => q.tradingMov.get(id),
+    // Inserta el movimiento de trading y, si es depósito o retiro, su egreso/ingreso personal
+    insertarTrading: (m, gasto) => {
+      db.exec('BEGIN');
+      try {
+        const gasto_id = gasto ? Number(q.insertar.run(gasto).lastInsertRowid) : null;
+        const id = q.insertarTrading.run({ ...m, gasto_id }).lastInsertRowid;
+        db.exec('COMMIT');
+        return q.tradingMov.get(id);
+      } catch (err) {
+        db.exec('ROLLBACK');
+        throw err;
+      }
+    },
+    borrarTrading: (id) => {
+      const m = q.tradingMov.get(id);
+      if (!m) return false;
+      if (m.gasto_id) {
+        q.borrarFacturasDe.run(m.gasto_id);
+        q.borrar.run(m.gasto_id);
+      }
+      return q.borrarTrading.run(id).changes > 0;
+    },
     insertarFactura: (gastoId, f) => Number(q.insertarFactura.run(gastoId, f.mime, f.datos).lastInsertRowid),
     obtenerFactura: (id) => q.obtenerFactura.get(id),
     borrarFactura: (id) => q.borrarFactura.run(id).changes > 0,

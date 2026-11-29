@@ -202,3 +202,30 @@ test('ahorros: metas, aportes, retiros y límites', async () => {
   assert.equal(metas.length, 0);
   assert.equal(aportes.length, 0, 'al borrar la meta se borran sus aportes');
 });
+
+test('cuenta de trading: depósito = egreso, retiro = ingreso, resultados solo en la cuenta', async () => {
+  const antes = (await (await fetch(ctx.base + '/api/gastos')).json()).length;
+  const dep = await (await post('/api/trading', { tipo: 'deposito', monto: '200', moneda: 'USD', nota: 'Exness' })).json();
+  assert.ok(dep.gasto_id, 'el depósito crea un egreso');
+  await post('/api/trading', { tipo: 'ganancia', monto: '50', moneda: 'USD' });
+  await post('/api/trading', { tipo: 'perdida', monto: '20', moneda: 'USD' });
+  const malo = await post('/api/trading', { tipo: 'retiro', monto: '500', moneda: 'USD' });
+  assert.equal(malo.status, 400, 'no se puede retirar más que el saldo');
+  const ret = await (await post('/api/trading', { tipo: 'retiro', monto: '100', moneda: 'USD' })).json();
+  const gastos = await (await fetch(ctx.base + '/api/gastos')).json();
+  assert.equal(gastos.length, antes + 2, 'solo depósito y retiro llegan a tus movimientos');
+  const eg = gastos.find((g) => g.id === dep.gasto_id);
+  assert.equal(eg.tipo, 'egreso');
+  assert.equal(eg.categoria, 'Trading');
+  assert.equal(eg.trading, true);
+  assert.equal(gastos.find((g) => g.id === ret.gasto_id).tipo, 'ingreso');
+  const { movs } = await (await fetch(ctx.base + '/api/trading')).json();
+  assert.equal(movs.reduce((s, m) => s + m.monto_usd, 0), 130);
+  // Borrar el movimiento de trading borra su egreso
+  await fetch(`${ctx.base}/api/trading/${dep.id}`, { method: 'DELETE' });
+  assert.equal((await fetch(`${ctx.base}/api/gastos/${dep.gasto_id}`)).status, 404);
+  // Borrar el ingreso desde la lista borra el retiro de la cuenta
+  await fetch(`${ctx.base}/api/gastos/${ret.gasto_id}`, { method: 'DELETE' });
+  const quedan = (await (await fetch(ctx.base + '/api/trading')).json()).movs;
+  assert.equal(quedan.length, 2);
+});

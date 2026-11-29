@@ -21,6 +21,7 @@ const estado = {
   aportes: [],
   editandoMeta: null,
   aporteDe: null, // { meta, tipo }
+  trading: [],
 };
 
 // ---------- Utilidades ----------
@@ -298,7 +299,7 @@ const FUERA_DE_PARETO = ['Diezmos y ofrendas'];
 
 function pintarPareto() {
   const todosEgresos = delMes().filter((g) => tipoDe(g) === 'egreso');
-  const egresos = todosEgresos.filter((g) => !FUERA_DE_PARETO.includes(g.categoria));
+  const egresos = todosEgresos.filter((g) => !FUERA_DE_PARETO.includes(g.categoria) && !g.trading);
   const excluido = sumaUsd(todosEgresos) - sumaUsd(egresos);
   const total = sumaUsd(egresos);
   const grupos = {};
@@ -329,7 +330,7 @@ function pintarPareto() {
 
   if (!filas.length) {
     $('#pareto-resumen').textContent = `No hay gastos en ${nombreMes(estado.mes)} para analizar.`;
-    $('#pareto-nota').textContent = excluido > 0 ? `No incluye Diezmos y ofrendas (${usd(excluido)}).` : '';
+    $('#pareto-nota').textContent = excluido > 0 ? `No incluye diezmos y ofrendas ni depósitos a trading (${usd(excluido)}).` : '';
     return;
   }
 
@@ -373,7 +374,7 @@ function pintarPareto() {
     }
   });
   $('#pareto-nota').textContent = (filas.length > 12 ? `Se muestran los 12 mayores de ${filas.length}. ` : '') +
-    (excluido > 0 ? `No incluye Diezmos y ofrendas (${usd(excluido)}): son un compromiso, no un gasto a recortar. ` : '') +
+    (excluido > 0 ? `No incluye diezmos y ofrendas ni depósitos a trading (${usd(excluido)}): no son gastos de consumo. ` : '') +
     'La regla 80/20 te dice dónde mirar primero; los gastos pequeños y repetidos también suman, revísalos de vez en cuando.';
 }
 document.querySelectorAll('input[name="pareto-por"]').forEach((r) => r.addEventListener('change', (e) => { paretoPor = e.target.value; pintarPareto(); }));
@@ -478,8 +479,13 @@ function pintarLista() {
       clip.addEventListener('click', () => abrirVisor(g));
       acc.append(clip);
     }
-    acc.insertAdjacentHTML('beforeend', '<button class="icono editar" title="Editar">✎</button><button class="icono borrar" title="Borrar">✕</button>');
-    acc.querySelector('.editar').addEventListener('click', () => editar(g));
+    if (g.trading) {
+      tr.querySelector('.cat').insertAdjacentHTML('afterend', ' <span class="tag tag-trd" title="Viene de la cuenta de trading">📈</span>');
+      acc.insertAdjacentHTML('beforeend', '<button class="icono borrar" title="Borrar (también se borra de la cuenta de trading)">✕</button>');
+    } else {
+      acc.insertAdjacentHTML('beforeend', '<button class="icono editar" title="Editar">✎</button><button class="icono borrar" title="Borrar">✕</button>');
+      acc.querySelector('.editar').addEventListener('click', () => editar(g));
+    }
     acc.querySelector('.borrar').addEventListener('click', () => borrar(g));
     tbody.append(tr);
   }
@@ -643,6 +649,155 @@ formAporte.addEventListener('submit', async (e) => {
   }
 });
 
+// ---------- Cuenta de trading ----------
+const TRD = {
+  deposito: { nombre: 'Depósito', tag: 'tag-dep', explica: 'Sale de tu bolsillo al bróker. Se anotará como <b>egreso</b> (categoría Trading) en tus movimientos, porque ese dinero queda en riesgo.' },
+  retiro: { nombre: 'Retiro', tag: 'tag-ret', explica: 'Sacas dinero del bróker a tu bolsillo. Se anotará como <b>ingreso</b> (categoría Trading) en tus movimientos.' },
+  ganancia: { nombre: 'Ganancia', tag: 'tag-gan', explica: 'Resultado positivo de tus operaciones. Solo sube el saldo de la cuenta; <b>no</b> cambia tu balance personal.' },
+  perdida: { nombre: 'Pérdida', tag: 'tag-per', explica: 'Resultado negativo de tus operaciones. Solo baja el saldo de la cuenta; <b>no</b> cambia tu balance personal.' },
+};
+
+async function cargarTrading() {
+  try {
+    estado.trading = (await api('/api/trading')).movs;
+  } catch { /* sin datos */ }
+  pintarTrading();
+}
+
+function pintarTrading() {
+  const movs = estado.trading;
+  const suma = (tipo) => movs.filter((m) => m.tipo === tipo).reduce((s, m) => s + Math.abs(m.monto_usd), 0);
+  const dep = suma('deposito'), ret = suma('retiro'), gan = suma('ganancia'), per = suma('perdida');
+  const saldo = dep - ret + gan - per;
+  const pyg = gan - per;
+  const delMesT = movs.filter((m) => m.fecha.slice(0, 7) === estado.mes);
+  const pygMes = delMesT.filter((m) => m.tipo === 'ganancia' || m.tipo === 'perdida').reduce((s, m) => s + m.monto_usd, 0);
+  const color = (el, v) => { el.className = v > 0 ? 'pos' : v < 0 ? 'neg' : ''; };
+
+  $('#trd-saldo').textContent = usd(saldo);
+  $('#trd-saldo-sub').textContent = estado.tasa && saldo ? `≈ Bs. ${fmt(saldo * estado.tasa)}` : '';
+  $('#trd-pyg').textContent = conSigno(pyg);
+  color($('#trd-pyg'), pyg);
+  $('#trd-pyg-sub').textContent = dep ? `${pyg >= 0 ? '+' : '−'}${fmt(Math.abs((pyg / dep) * 100), 1)}% sobre lo depositado` : '';
+  $('#trd-mes-label').textContent = `Resultado ${nombreMes(estado.mes)}`;
+  $('#trd-mes').textContent = conSigno(pygMes);
+  color($('#trd-mes'), pygMes);
+  $('#trd-mes-sub').textContent = pygMes < 0 ? 'Mes en pérdida: no cuentes con este dinero' : delMesT.length ? `${delMesT.length} movimiento(s)` : 'Sin movimientos';
+  $('#trd-rec').textContent = dep ? `${fmt((ret / dep) * 100, 0)}%` : '0%';
+  $('#trd-rec-sub').textContent = dep ? `Retiraste ${usd(ret)} de ${usd(dep)} depositados` : '';
+
+  // Lista de movimientos
+  const ul = $('#trd-movs');
+  ul.innerHTML = '';
+  $('#trd-vacio').hidden = movs.length > 0;
+  for (const m of movs.slice(0, 10)) {
+    const t = TRD[m.tipo];
+    const li = document.createElement('li');
+    const positivo = m.tipo === 'ganancia' || m.tipo === 'retiro';
+    li.innerHTML = `<span class="f">${m.fecha}</span><span><span class="tag ${t.tag}">${t.nombre}</span><span class="nota"></span></span>` +
+      `<span class="m ${m.tipo === 'ganancia' ? 'pos' : m.tipo === 'perdida' ? 'neg' : ''}">${m.moneda === 'VES' ? 'Bs. ' + fmt(m.monto) : usd(m.monto)}</span>` +
+      `<button class="icono borrar" title="Borrar">✕</button>`;
+    li.querySelector('.nota').textContent = m.nota;
+    li.querySelector('button').addEventListener('click', async () => {
+      const extra = m.gasto_id ? `\nTambién se borrará su ${m.tipo === 'deposito' ? 'egreso' : 'ingreso'} de tus movimientos.` : '';
+      if (!confirm(`¿Borrar este ${t.nombre.toLowerCase()}?${extra}`)) return;
+      await api(`/api/trading/${m.id}`, { method: 'DELETE' }).catch((ex) => aviso(ex.message));
+      await Promise.all([cargarTrading(), cargarMovimientos()]);
+    });
+    void positivo;
+    ul.append(li);
+  }
+  pintarGraficoTrading();
+}
+
+// Evolución del saldo de la cuenta (una sola serie)
+function pintarGraficoTrading() {
+  const cont = $('#trd-grafico');
+  const movs = [...estado.trading].sort((a, b) => (a.fecha === b.fecha ? a.id - b.id : a.fecha.localeCompare(b.fecha)));
+  if (movs.length < 2) { cont.innerHTML = ''; return; }
+  // Saldo al cierre de cada día con movimientos
+  const puntos = [];
+  let saldo = 0;
+  for (const m of movs) {
+    saldo += m.monto_usd;
+    if (puntos.length && puntos.at(-1).fecha === m.fecha) puntos.at(-1).saldo = saldo;
+    else puntos.push({ fecha: m.fecha, saldo });
+  }
+  const W = Math.max(300, Math.round(cont.clientWidth || 700));
+  const H = 180, ml = 50, mr = 10, mt = 14, mb = 24;
+  const iw = W - ml - mr, ih = H - mt - mb;
+  const vals = puntos.map((p) => p.saldo);
+  let min = Math.min(0, ...vals), max = Math.max(...vals);
+  if (max === min) max = min + 1;
+  const pad = (max - min) * 0.1; max += pad; if (min < 0) min -= pad;
+  const x = (i) => ml + (puntos.length === 1 ? iw / 2 : (i / (puntos.length - 1)) * iw);
+  const y = (v) => mt + ih - ((v - min) / (max - min)) * ih;
+  let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Evolución del saldo de la cuenta de trading">`;
+  for (let k = 0; k <= 3; k++) {
+    const v = min + ((max - min) * k) / 3;
+    svg += `<line class="grid" x1="${ml}" x2="${W - mr}" y1="${y(v)}" y2="${y(v)}"/><text class="eje" x="${ml - 6}" y="${y(v) + 4}" text-anchor="end">${usdCorto(v)}</text>`;
+  }
+  if (min < 0) svg += `<line class="cero" x1="${ml}" x2="${W - mr}" y1="${y(0)}" y2="${y(0)}"/>`;
+  const linea = puntos.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p.saldo).toFixed(1)}`).join(' ');
+  svg += `<path d="${linea} L${x(puntos.length - 1)},${y(Math.max(min, 0))} L${x(0)},${y(Math.max(min, 0))} Z" fill="rgba(59,130,246,.08)"/>`;
+  svg += `<path d="${linea}" fill="none" stroke="#3b82f6" stroke-width="2" stroke-linejoin="round"/>`;
+  puntos.forEach((p, i) => { svg += `<circle cx="${x(i)}" cy="${y(p.saldo)}" r="4" fill="#3b82f6" stroke="#fff" stroke-width="2"/>`; });
+  const primero = puntos[0].fecha, ultimo = puntos.at(-1).fecha;
+  svg += `<text class="eje" x="${ml}" y="${H - 6}">${primero}</text><text class="eje" x="${W - mr}" y="${H - 6}" text-anchor="end">${ultimo}</text>`;
+  const ancho = puntos.length > 1 ? iw / (puntos.length - 1) : iw;
+  puntos.forEach((p, i) => { svg += `<rect class="hit" data-i="${i}" x="${x(i) - ancho / 2}" y="${mt}" width="${ancho}" height="${ih}"/>`; });
+  svg += '</svg>';
+  cont.innerHTML = svg;
+  cont.querySelectorAll('.hit').forEach((r) => {
+    const p = puntos[Number(r.dataset.i)];
+    const html = `<strong>${esc(fechaLarga(p.fecha))}</strong><br>Saldo de la cuenta: <b>${usd(p.saldo)}</b>`;
+    r.addEventListener('mousemove', (e) => mostrarTip(e, html));
+    r.addEventListener('mouseleave', ocultarTip);
+  });
+}
+
+const formTrd = $('#form-trading');
+function tipoTrd() { return formTrd.querySelector('input[name="tipo"]:checked')?.value || 'deposito'; }
+function abrirTrading(tipo) {
+  formTrd.reset();
+  const t = tipo === 'resultado' ? 'ganancia' : tipo;
+  formTrd.querySelector(`input[name="tipo"][value="${t}"]`).checked = true;
+  formTrd.moneda.value = 'USD';
+  formTrd.fecha.value = estado.hoy;
+  formTrd.fecha.max = estado.hoy;
+  $('#trd-error').hidden = true;
+  actualizarDlgTrd();
+  $('#dlg-trading').showModal();
+  formTrd.monto.focus();
+}
+function actualizarDlgTrd() {
+  const t = tipoTrd();
+  $('#trd-explica').innerHTML = TRD[t].explica;
+  $('#trd-guardar').textContent = `Guardar ${TRD[t].nombre.toLowerCase()}`;
+  const monto = parsearMonto(formTrd.monto.value);
+  $('#trd-prev').textContent = monto > 0
+    ? formTrd.moneda.value === 'USD'
+      ? `${usd(monto)}${estado.tasa ? ` (≈ Bs. ${fmt(monto * estado.tasa)})` : ''}`
+      : `Bs. ${fmt(monto)}${estado.tasa ? ` (≈ ${usd(monto / estado.tasa)})` : ''}`
+    : '';
+}
+formTrd.addEventListener('input', actualizarDlgTrd);
+document.querySelectorAll('[data-trd]').forEach((b) => b.addEventListener('click', () => abrirTrading(b.dataset.trd)));
+$('#trd-cerrar').addEventListener('click', () => $('#dlg-trading').close());
+formTrd.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const datos = Object.fromEntries(new FormData(formTrd));
+  try {
+    await api('/api/trading', { method: 'POST', body: JSON.stringify(datos) });
+    $('#dlg-trading').close();
+    await Promise.all([cargarTrading(), cargarMovimientos()]);
+  } catch (ex) {
+    const err = $('#trd-error');
+    err.textContent = ex.message;
+    err.hidden = false;
+  }
+});
+
 // ---------- Versículo del día ----------
 let indiceVers = null;
 function pintarVersiculo() {
@@ -685,6 +840,7 @@ $('#vers-compartir').addEventListener('click', async () => {
 function pintar() {
   pintarVersiculo();
   pintarAhorros();
+  pintarTrading();
   $('#mes-titulo').textContent = nombreMes(estado.mes);
   $('#exportar').href = `/api/gastos.csv?mes=${estado.mes}`;
   pintarResumen();
@@ -904,11 +1060,11 @@ form.addEventListener('submit', async (e) => {
 });
 
 async function borrar(g) {
-  if (!confirm(`¿Borrar "${g.descripcion}"?${g.facturas?.length ? ' También se borrarán sus fotos.' : ''}`)) return;
+  if (!confirm(`¿Borrar "${g.descripcion}"?${g.facturas?.length ? ' También se borrarán sus fotos.' : ''}${g.trading ? ' También se quitará de la cuenta de trading.' : ''}`)) return;
   try {
     await api(`/api/gastos/${g.id}`, { method: 'DELETE' });
     if (estado.editando === g.id) limpiarForm();
-    await cargarMovimientos();
+    await Promise.all([cargarMovimientos(), g.trading ? cargarTrading() : null]);
   } catch (ex) {
     aviso(`No se pudo borrar: ${ex.message}`);
   }
@@ -924,7 +1080,7 @@ document.querySelectorAll('input[name="filtro"]').forEach((r) => r.addEventListe
 let tResize;
 addEventListener('resize', () => {
   clearTimeout(tResize);
-  tResize = setTimeout(() => { if (estado.mes) pintarTendencia(); }, 150);
+  tResize = setTimeout(() => { if (estado.mes) { pintarTendencia(); pintarGraficoTrading(); } }, 150);
 });
 
 // ---------- Inicio ----------
@@ -943,7 +1099,7 @@ async function iniciar() {
   if (monedaPref === 'USD' || monedaPref === 'VES') form.moneda.value = monedaPref;
   limpiarForm();
   pintar();
-  await Promise.all([cargarTasa(), cargarMovimientos(), cargarAhorros()]);
+  await Promise.all([cargarTasa(), cargarMovimientos(), cargarAhorros(), cargarTrading()]);
 }
 
 (async () => {
