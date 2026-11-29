@@ -43,6 +43,23 @@
       </div>
     </header>
 
+    <!-- Versículo del día -->
+    <section class="card versiculo" id="versiculo" aria-live="polite">
+      <div class="vers-head">
+        <span class="vers-label">📖 Palabra del día</span>
+        <span class="vers-tema" id="vers-tema"></span>
+      </div>
+      <blockquote id="vers-texto"></blockquote>
+      <div class="vers-pie">
+        <cite id="vers-ref"></cite>
+        <div class="vers-acciones">
+          <button type="button" class="btn-link" id="vers-otro">Otro versículo</button>
+          <button type="button" class="btn-link" id="vers-compartir">Compartir</button>
+        </div>
+      </div>
+      <p class="vers-diezmo" id="vers-diezmo" hidden></p>
+    </section>
+
     <div id="aviso" class="aviso" role="status" hidden></div>
 
     <!-- Navegación de mes -->

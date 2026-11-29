@@ -9,6 +9,7 @@ App personal para registrar tus **ingresos y egresos** en **dólares o bolívare
 - **Ingresos vs egresos** de los últimos 6 meses.
 - **Fotos de facturas**: adjunta fotos (se comprimen en el teléfono) y míralas desde la lista.
 - Tasa oficial del **dólar y del euro** del BCV.
+- **Palabra del día**: versículos sobre la buena administración del dinero (Reina-Valera 1909) y recordatorio del diezmo del mes.
 - Convierte automáticamente a USD y Bs con la tasa BCV vigente (y guarda la tasa usada en cada gasto).
 - Editar, borrar y exportar a CSV (se abre en Excel).
 - Protección con contraseña para publicarla en internet.

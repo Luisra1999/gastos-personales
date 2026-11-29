@@ -1,3 +1,5 @@
+import { VERSICULOS, TEMAS, indiceDelDia } from './versiculos.js';
+
 const $ = (sel) => document.querySelector(sel);
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
@@ -391,7 +393,47 @@ function pintarLista() {
   }
 }
 
+// ---------- Versículo del día ----------
+let indiceVers = null;
+function pintarVersiculo() {
+  if (indiceVers === null) indiceVers = indiceDelDia(estado.hoy || new Date().toISOString().slice(0, 10));
+  const v = VERSICULOS[indiceVers];
+  $('#vers-texto').textContent = `«${v.texto}»`;
+  $('#vers-ref').innerHTML = `${esc(v.ref)} <small>· RV1909</small>`;
+  $('#vers-tema').textContent = TEMAS[v.tema] || '';
+
+  // Recordatorio de diezmo: 10% de lo que entró en el mes frente a lo registrado como diezmo
+  const mes = delMes();
+  const ing = sumaUsd(mes.filter((g) => tipoDe(g) === 'ingreso'));
+  const diezmado = sumaUsd(mes.filter((g) => tipoDe(g) === 'egreso' && g.categoria === 'Diezmos y ofrendas'));
+  const el = $('#vers-diezmo');
+  el.hidden = !(ing > 0);
+  if (ing > 0) {
+    el.innerHTML = `Diezmo del mes (10% de ${usd(ing)}): <strong>${usd(ing * 0.1)}</strong> · ` +
+      `Registrado en «Diezmos y ofrendas»: <strong>${usd(diezmado)}</strong>`;
+  }
+}
+$('#vers-otro').addEventListener('click', () => {
+  let n;
+  do { n = Math.floor(Math.random() * VERSICULOS.length); } while (n === indiceVers && VERSICULOS.length > 1);
+  indiceVers = n;
+  pintarVersiculo();
+});
+$('#vers-compartir').addEventListener('click', async () => {
+  const v = VERSICULOS[indiceVers];
+  const texto = `«${v.texto}» — ${v.ref} (RV1909)`;
+  try {
+    if (navigator.share) await navigator.share({ text: texto });
+    else {
+      await navigator.clipboard.writeText(texto);
+      $('#vers-compartir').textContent = '¡Copiado!';
+      setTimeout(() => { $('#vers-compartir').textContent = 'Compartir'; }, 1500);
+    }
+  } catch { /* el usuario canceló */ }
+});
+
 function pintar() {
+  pintarVersiculo();
   $('#mes-titulo').textContent = nombreMes(estado.mes);
   $('#exportar').href = `/api/gastos.csv?mes=${estado.mes}`;
   pintarResumen();

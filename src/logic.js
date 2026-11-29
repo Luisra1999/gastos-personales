@@ -2,7 +2,7 @@
 
 export const TIPOS = ['egreso', 'ingreso'];
 export const CATEGORIAS_POR_TIPO = {
-  egreso: ['Comida', 'Mercado', 'Transporte', 'Hogar', 'Servicios', 'Salud', 'Educación', 'Ocio', 'Compras', 'Trading', 'Otros'],
+  egreso: ['Comida', 'Mercado', 'Transporte', 'Hogar', 'Servicios', 'Salud', 'Educación', 'Ocio', 'Compras', 'Diezmos y ofrendas', 'Trading', 'Otros'],
   ingreso: ['Sueldo', 'Freelance', 'Ventas', 'Trading', 'Inversiones', 'Remesas', 'Regalos', 'Reembolsos', 'Otros ingresos'],
 };
 // Compatibilidad: categorías de egresos.

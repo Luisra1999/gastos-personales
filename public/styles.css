@@ -47,6 +47,19 @@ h2 { margin: 0; font-size: 1.05rem; }
 
 .aviso { background: #fef3c7; color: #78350f; padding: 10px 14px; border-radius: 10px; font-size: .9rem; }
 
+/* Versículo del día */
+.versiculo { background: linear-gradient(135deg, #fffbeb, #fef3c7); border: 1px solid #fde68a; box-shadow: none; }
+.vers-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 6px; }
+.vers-label { font-size: .75rem; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: #92400e; }
+.vers-tema { font-size: .72rem; background: #fde68a; color: #78350f; padding: 2px 9px; border-radius: 99px; font-weight: 600; }
+.versiculo blockquote { margin: 0; font-family: Georgia, 'Times New Roman', serif; font-size: 1.12rem; line-height: 1.55; color: #422006; font-style: italic; }
+.vers-pie { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 10px; }
+.vers-pie cite { font-style: normal; font-weight: 700; color: #78350f; font-size: .9rem; }
+.vers-pie cite small { font-weight: 400; color: #a16207; }
+.vers-acciones { display: flex; gap: 16px; }
+.versiculo .btn-link { color: #92400e; }
+.vers-diezmo { margin: 10px 0 0; padding-top: 10px; border-top: 1px dashed #fcd34d; font-size: .85rem; color: #78350f; }
+
 /* Navegación de mes */
 .mes-nav { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .mes-nav h2 { font-size: 1.35rem; min-width: 190px; text-align: center; text-transform: capitalize; }
