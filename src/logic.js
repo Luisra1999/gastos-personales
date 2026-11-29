@@ -46,7 +46,64 @@ export const SCHEMA = [
     creado_en TEXT NOT NULL DEFAULT (datetime('now'))
   )`,
   'CREATE INDEX IF NOT EXISTS idx_facturas_gasto ON facturas (gasto_id)',
+  `CREATE TABLE IF NOT EXISTS metas (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    nombre TEXT NOT NULL,
+    emoji TEXT NOT NULL DEFAULT '🎯',
+    objetivo_usd REAL NOT NULL CHECK (objetivo_usd > 0),
+    fecha_limite TEXT,
+    creado_en TEXT NOT NULL DEFAULT (datetime('now'))
+  )`,
+  `CREATE TABLE IF NOT EXISTS aportes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    meta_id INTEGER NOT NULL,
+    fecha TEXT NOT NULL,
+    tipo TEXT NOT NULL CHECK (tipo IN ('aporte', 'retiro')),
+    moneda TEXT NOT NULL CHECK (moneda IN ('USD', 'VES')),
+    monto REAL NOT NULL CHECK (monto > 0),
+    tasa_bcv REAL NOT NULL DEFAULT 0,
+    monto_usd REAL NOT NULL DEFAULT 0,
+    nota TEXT NOT NULL DEFAULT '',
+    creado_en TEXT NOT NULL DEFAULT (datetime('now'))
+  )`,
+  'CREATE INDEX IF NOT EXISTS idx_aportes_meta ON aportes (meta_id)',
 ];
+
+// ---------- Ahorros ----------
+export const SQL_METAS = `SELECT m.*, COALESCE(SUM(a.monto_usd), 0) AS ahorrado, COUNT(a.id) AS movimientos
+  FROM metas m LEFT JOIN aportes a ON a.meta_id = m.id GROUP BY m.id ORDER BY m.id`;
+export const SQL_APORTES = 'SELECT * FROM aportes ORDER BY fecha DESC, id DESC LIMIT 300';
+
+export function validarMeta(b) {
+  const errores = [];
+  const nombre = String(b.nombre ?? '').trim().slice(0, 60);
+  const emoji = [...String(b.emoji ?? '').trim()].slice(0, 4).join('') || '🎯';
+  const objetivo_usd = r2(parsearMonto(b.objetivo_usd ?? b.objetivo));
+  const fecha_limite = /^\d{4}-\d{2}-\d{2}$/.test(b.fecha_limite ?? '') ? b.fecha_limite : null;
+  if (!nombre) errores.push('Ponle un nombre a la meta');
+  if (!(objetivo_usd > 0)) errores.push('La meta debe ser un monto mayor que cero');
+  return { errores, meta: { nombre, emoji, objetivo_usd, fecha_limite } };
+}
+
+export function validarAporte(b, hoy) {
+  const errores = [];
+  const tipo = b.tipo === 'retiro' ? 'retiro' : 'aporte';
+  const monto = r2(parsearMonto(b.monto));
+  const moneda = MONEDAS.includes(b.moneda) ? b.moneda : null;
+  const fecha = /^\d{4}-\d{2}-\d{2}$/.test(b.fecha ?? '') ? b.fecha : hoy;
+  const nota = String(b.nota ?? '').trim().slice(0, 100);
+  if (!(monto > 0)) errores.push('El monto debe ser mayor que cero');
+  if (!moneda) errores.push('La moneda debe ser USD o VES');
+  if (fecha > hoy) errores.push('La fecha no puede ser futura');
+  return { errores, aporte: { tipo, monto, moneda, fecha, nota } };
+}
+
+// Convierte el aporte a USD con la tasa; los retiros se guardan en negativo.
+export function convertirAporte(a, tasa) {
+  const t = Number(tasa) || 0;
+  const usd = a.moneda === 'USD' ? a.monto : t ? r2(a.monto / t) : 0;
+  return { ...a, tasa_bcv: t, monto_usd: a.tipo === 'retiro' ? -usd : usd };
+}
 
 // Cambios para bases de datos creadas con versiones anteriores.
 // Se ejecutan uno por uno; si la columna ya existe, el error se ignora.

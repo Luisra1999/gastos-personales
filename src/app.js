@@ -1,7 +1,8 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { join, extname, normalize } from 'node:path';
-import { CATEGORIAS_POR_TIPO, METODOS, hoyEn, validarGasto, convertir, aCsv, validarFactura, FACTURAS_POR_MOVIMIENTO } from './logic.js';
+import { CATEGORIAS_POR_TIPO, METODOS, hoyEn, validarGasto, convertir, aCsv, validarFactura, FACTURAS_POR_MOVIMIENTO,
+  validarMeta, validarAporte, convertirAporte } from './logic.js';
 
 export { hoyEn, validarGasto, convertir } from './logic.js';
 
@@ -108,6 +109,47 @@ export function crearApp({ store, tasas, tasasEur, auth, publicDir, zona = 'Amer
       if (errores.length) return enviar(res, 400, { error: errores.join('. ') });
       const tasa = await tasas.paraFecha(gasto.fecha, hoy);
       return enviar(res, 201, store.insertar(convertir(gasto, tasa)));
+    }
+
+    // ----- Ahorros -----
+    if (ruta === '/api/ahorros' && metodo === 'GET') return enviar(res, 200, store.ahorros());
+    if (ruta === '/api/metas' && metodo === 'POST') {
+      const { errores, meta } = validarMeta(await leerJson(req));
+      if (errores.length) return enviar(res, 400, { error: errores.join('. ') });
+      return enviar(res, 201, store.insertarMeta(meta));
+    }
+    const mm = ruta.match(/^\/api\/metas\/(\d+)$/);
+    if (mm) {
+      const id = Number(mm[1]);
+      if (!store.meta(id)) return enviar(res, 404, { error: 'Meta no encontrada' });
+      if (metodo === 'PUT') {
+        const { errores, meta } = validarMeta(await leerJson(req));
+        if (errores.length) return enviar(res, 400, { error: errores.join('. ') });
+        return enviar(res, 200, store.actualizarMeta(id, meta));
+      }
+      if (metodo === 'DELETE') {
+        store.borrarMeta(id);
+        return enviar(res, 200, { ok: true });
+      }
+    }
+    const ma = ruta.match(/^\/api\/metas\/(\d+)\/aportes$/);
+    if (ma && metodo === 'POST') {
+      const meta = store.meta(Number(ma[1]));
+      if (!meta) return enviar(res, 404, { error: 'Meta no encontrada' });
+      const hoy = hoyEn(zona);
+      const { errores, aporte } = validarAporte(await leerJson(req), hoy);
+      if (errores.length) return enviar(res, 400, { error: errores.join('. ') });
+      const a = convertirAporte(aporte, await tasas.paraFecha(aporte.fecha, hoy));
+      if (a.tipo === 'retiro' && -a.monto_usd > meta.ahorrado + 0.005) {
+        return enviar(res, 400, { error: `No puedes retirar más de lo ahorrado ($${meta.ahorrado.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })})` });
+      }
+      return enviar(res, 201, store.insertarAporte({ ...a, meta_id: meta.id }));
+    }
+    const ap = ruta.match(/^\/api\/aportes\/(\d+)$/);
+    if (ap && metodo === 'DELETE') {
+      if (!store.aporte(Number(ap[1]))) return enviar(res, 404, { error: 'Aporte no encontrado' });
+      store.borrarAporte(Number(ap[1]));
+      return enviar(res, 200, { ok: true });
     }
 
     const mf = ruta.match(/^\/api\/gastos\/(\d+)\/facturas$/);

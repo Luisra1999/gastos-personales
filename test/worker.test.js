@@ -88,3 +88,16 @@ test('ingresos y fotos en el Worker', async () => {
   await llamar(`/api/gastos/${g.id}`, { method: 'DELETE' });
   assert.equal((await llamar(`/api/facturas/${id}`)).status, 404);
 });
+
+test('ahorros en el Worker', async () => {
+  const m = await (await llamar('/api/metas', { method: 'POST', body: JSON.stringify({ nombre: 'Diciembre', objetivo_usd: 300 }) })).json();
+  assert.equal(m.emoji, '🎯');
+  await llamar(`/api/metas/${m.id}/aportes`, { method: 'POST', body: JSON.stringify({ monto: '800', moneda: 'VES' }) });
+  const bad = await llamar(`/api/metas/${m.id}/aportes`, { method: 'POST', body: JSON.stringify({ tipo: 'retiro', monto: 5, moneda: 'USD' }) });
+  assert.equal(bad.status, 400);
+  const { metas } = await (await llamar('/api/ahorros')).json();
+  assert.equal(metas[0].ahorrado, 2);
+  const ed = await (await llamar(`/api/metas/${m.id}`, { method: 'PUT', body: JSON.stringify({ nombre: 'Navidad', emoji: '🎄', objetivo_usd: 400 }) })).json();
+  assert.equal(ed.nombre, 'Navidad');
+  assert.equal(ed.ahorrado, 2);
+});

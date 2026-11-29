@@ -132,6 +132,35 @@
       </form>
     </section>
 
+    <!-- Ahorros -->
+    <section class="card" id="ahorros">
+      <div class="card-head card-head-wrap">
+        <div>
+          <h2>🐷 Ahorros</h2>
+          <p class="muted ahorro-total" id="ahorro-total"></p>
+        </div>
+        <button type="button" class="btn btn-primary btn-sm" id="btn-nueva-meta">+ Nueva meta</button>
+      </div>
+      <p class="ahorro-vers" id="ahorro-vers"></p>
+
+      <form id="form-meta" class="form-meta" hidden>
+        <select name="emoji" aria-label="Ícono">
+          <option>🎯</option><option>🛟</option><option>🎄</option><option>✈️</option><option>🏠</option>
+          <option>🚗</option><option>🎓</option><option>💍</option><option>📱</option><option>🏥</option><option>⛪</option><option>💼</option>
+        </select>
+        <input name="nombre" placeholder="Nombre de la meta (ej. Fondo de emergencia)" maxlength="60" required aria-label="Nombre de la meta">
+        <input name="objetivo_usd" type="text" inputmode="decimal" placeholder="Meta en $" required aria-label="Monto de la meta en dólares">
+        <label class="campo-fecha"><span>Fecha límite (opcional)</span><input name="fecha_limite" type="date"></label>
+        <div class="form-meta-acc">
+          <button type="button" class="btn-link" id="cancelar-meta">Cancelar</button>
+          <button type="submit" class="btn btn-primary" id="guardar-meta">Crear meta</button>
+        </div>
+      </form>
+
+      <div id="metas" class="metas"></div>
+      <p id="metas-vacio" class="muted vacio" hidden>Aún no tienes metas. Crea una, por ejemplo un fondo de emergencia, y ve apartando poco a poco.</p>
+    </section>
+
     <!-- Calendario + categorías -->
     <section class="grid-main">
       <div class="card">
@@ -197,6 +226,27 @@
       <button type="button" class="icon-btn" id="visor-cerrar" aria-label="Cerrar">✕</button>
     </div>
     <div id="visor-fotos" class="visor-fotos"></div>
+  </dialog>
+
+  <!-- Aportar / retirar -->
+  <dialog id="dlg-aporte" class="dlg">
+    <form id="form-aporte" method="dialog">
+      <div class="visor-head">
+        <strong id="aporte-titulo">Aportar</strong>
+        <button type="button" class="icon-btn" id="aporte-cerrar" aria-label="Cerrar">✕</button>
+      </div>
+      <div class="dlg-cuerpo">
+        <div class="form-grid-2">
+          <input name="monto" type="text" inputmode="decimal" placeholder="Monto" required aria-label="Monto" autocomplete="off">
+          <select name="moneda" aria-label="Moneda"><option value="USD">USD ($)</option><option value="VES">Bolívares (Bs)</option></select>
+          <input name="fecha" type="date" required aria-label="Fecha">
+          <input name="nota" placeholder="Nota (opcional)" maxlength="100" aria-label="Nota">
+        </div>
+        <p class="muted" id="aporte-prev"></p>
+        <p class="error" id="aporte-error" hidden></p>
+        <button type="submit" class="btn btn-primary btn-block" id="aporte-guardar">Guardar</button>
+      </div>
+    </form>
   </dialog>
 
   <div id="tooltip" class="tooltip" role="tooltip" hidden></div>

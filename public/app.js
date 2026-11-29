@@ -17,6 +17,10 @@ const estado = {
   filtro: 'todos',
   editando: null,
   fotosPendientes: [], // { mime, datos, url }
+  metas: [],
+  aportes: [],
+  editandoMeta: null,
+  aporteDe: null, // { meta, tipo }
 };
 
 // ---------- Utilidades ----------
@@ -393,6 +397,164 @@ function pintarLista() {
   }
 }
 
+// ---------- Ahorros ----------
+async function cargarAhorros() {
+  try {
+    const d = await api('/api/ahorros');
+    estado.metas = d.metas;
+    estado.aportes = d.aportes;
+  } catch { /* si falla, la sección queda vacía */ }
+  pintarAhorros();
+}
+
+function mesesHasta(fecha) {
+  const [a1, m1] = estado.hoy.split('-').map(Number);
+  const [a2, m2] = fecha.split('-').map(Number);
+  return (a2 - a1) * 12 + (m2 - m1) + 1; // incluye el mes actual
+}
+
+function pintarAhorros() {
+  const total = estado.metas.reduce((s, m) => s + m.ahorrado, 0);
+  const delMesAhorro = estado.aportes.filter((a) => a.fecha.slice(0, 7) === estado.mes).reduce((s, a) => s + a.monto_usd, 0);
+  const ingMes = sumaUsd(delMes().filter((g) => tipoDe(g) === 'ingreso'));
+  $('#ahorro-total').innerHTML = estado.metas.length
+    ? `Tienes ahorrado <strong>${usd(total)}</strong>${estado.tasa ? ` (≈ Bs. ${fmt(total * estado.tasa)})` : ''}` +
+      (delMesAhorro ? ` · En ${nombreMes(estado.mes)} apartaste <strong>${usd(delMesAhorro)}</strong>${ingMes > 0 ? ` (${fmt((delMesAhorro / ingMes) * 100, 0)}% de lo que ganaste)` : ''}` : '')
+    : 'Aparta dinero para tus metas y mira cómo crece.';
+
+  const versAhorro = VERSICULOS.filter((v) => v.tema === 'ahorro');
+  const va = versAhorro[(indiceDelDia(estado.hoy || '2026-01-01')) % versAhorro.length];
+  $('#ahorro-vers').innerHTML = `«${esc(va.texto)}» <b>— ${esc(va.ref)}</b>`;
+
+  const cont = $('#metas');
+  cont.innerHTML = '';
+  $('#metas-vacio').hidden = estado.metas.length > 0;
+  for (const m of estado.metas) {
+    const pct = Math.min(100, (m.ahorrado / m.objetivo_usd) * 100);
+    const falta = Math.max(0, m.objetivo_usd - m.ahorrado);
+    const cumplida = falta <= 0.005;
+    let info = cumplida ? '🎉 <strong>¡Meta cumplida!</strong>' : `Faltan <strong>${usd(falta)}</strong>`;
+    if (!cumplida && m.fecha_limite) {
+      const meses = mesesHasta(m.fecha_limite);
+      const [a, mm] = m.fecha_limite.split('-');
+      info += meses >= 1
+        ? ` · Aparta <strong>${usd(falta / meses)}</strong> al mes hasta ${MESES[Number(mm) - 1]} ${a}`
+        : ' · <span class="neg">La fecha límite ya pasó</span>';
+    }
+    const movs = estado.aportes.filter((a) => a.meta_id === m.id).slice(0, 3);
+    const div = document.createElement('div');
+    div.className = `meta${cumplida ? ' cumplida' : ''}`;
+    div.innerHTML = `
+      <div class="meta-head">
+        <span class="meta-nombre"><span class="meta-emoji">${esc(m.emoji)}</span><span class="n"></span></span>
+        <span><button class="icono editar" title="Editar meta">✎</button><button class="icono borrar" title="Borrar meta">✕</button></span>
+      </div>
+      <div class="meta-cifras"><strong>${usd(m.ahorrado)}</strong><span class="muted">de ${usd(m.objetivo_usd)} · ${fmt(pct, 0)}%</span></div>
+      <div class="meta-pista" role="progressbar" aria-valuenow="${Math.round(pct)}" aria-valuemin="0" aria-valuemax="100"><div class="meta-barra" style="width:${pct}%"></div></div>
+      <p class="meta-info">${info}</p>
+      <div class="meta-acc">
+        <button type="button" class="btn btn-primary aportar">+ Aportar</button>
+        <button type="button" class="btn btn-sec retirar" ${m.ahorrado > 0 ? '' : 'disabled'}>Retirar</button>
+      </div>
+      ${movs.length ? '<ul class="meta-movs"></ul>' : ''}`;
+    div.querySelector('.n').textContent = m.nombre;
+    const ul = div.querySelector('.meta-movs');
+    for (const a of movs) {
+      const li = document.createElement('li');
+      const signo = a.tipo === 'retiro' ? '−' : '+';
+      li.innerHTML = `<span></span><span><b class="${a.tipo === 'retiro' ? 'neg' : 'pos'}">${signo}${a.moneda === 'VES' ? 'Bs. ' + fmt(a.monto) : usd(a.monto)}</b>` +
+        `<button class="icono" title="Borrar este movimiento">✕</button></span>`;
+      li.querySelector('span').textContent = `${a.fecha}${a.nota ? ' · ' + a.nota : ''}`;
+      li.querySelector('button').addEventListener('click', async () => {
+        if (!confirm('¿Borrar este movimiento de ahorro?')) return;
+        await api(`/api/aportes/${a.id}`, { method: 'DELETE' }).catch((ex) => aviso(ex.message));
+        cargarAhorros();
+      });
+      ul?.append(li);
+    }
+    div.querySelector('.aportar').addEventListener('click', () => abrirAporte(m, 'aporte'));
+    div.querySelector('.retirar').addEventListener('click', () => abrirAporte(m, 'retiro'));
+    div.querySelector('.editar').addEventListener('click', () => editarMeta(m));
+    div.querySelector('.borrar').addEventListener('click', async () => {
+      if (!confirm(`¿Borrar la meta "${m.nombre}" y todo su historial de aportes?`)) return;
+      await api(`/api/metas/${m.id}`, { method: 'DELETE' }).catch((ex) => aviso(ex.message));
+      cargarAhorros();
+    });
+    cont.append(div);
+  }
+}
+
+const formMeta = $('#form-meta');
+function abrirFormMeta(m) {
+  estado.editandoMeta = m ? m.id : null;
+  formMeta.hidden = false;
+  formMeta.emoji.value = m?.emoji || '🎯';
+  formMeta.nombre.value = m?.nombre || '';
+  formMeta.objetivo_usd.value = m ? fmt(m.objetivo_usd) : '';
+  formMeta.fecha_limite.value = m?.fecha_limite || '';
+  formMeta.fecha_limite.min = estado.hoy;
+  $('#guardar-meta').textContent = m ? 'Guardar cambios' : 'Crear meta';
+  formMeta.nombre.focus();
+}
+const editarMeta = (m) => abrirFormMeta(m);
+$('#btn-nueva-meta').addEventListener('click', () => abrirFormMeta(null));
+$('#cancelar-meta').addEventListener('click', () => { formMeta.hidden = true; });
+formMeta.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const datos = Object.fromEntries(new FormData(formMeta));
+  datos.objetivo_usd = parsearMonto(datos.objetivo_usd);
+  try {
+    if (estado.editandoMeta) await api(`/api/metas/${estado.editandoMeta}`, { method: 'PUT', body: JSON.stringify(datos) });
+    else await api('/api/metas', { method: 'POST', body: JSON.stringify(datos) });
+    formMeta.hidden = true;
+    formMeta.reset();
+    await cargarAhorros();
+  } catch (ex) {
+    aviso(`No se pudo guardar la meta: ${ex.message}`);
+  }
+});
+
+const formAporte = $('#form-aporte');
+function abrirAporte(meta, tipo) {
+  estado.aporteDe = { meta, tipo };
+  $('#aporte-titulo').textContent = `${tipo === 'retiro' ? 'Retirar de' : 'Aportar a'} ${meta.emoji} ${meta.nombre}`;
+  $('#aporte-guardar').textContent = tipo === 'retiro' ? 'Retirar' : 'Aportar';
+  formAporte.reset();
+  formAporte.moneda.value = leerPref('gastos.moneda') === 'VES' ? 'VES' : 'USD';
+  formAporte.fecha.value = estado.hoy;
+  formAporte.fecha.max = estado.hoy;
+  $('#aporte-error').hidden = true;
+  previewAporte();
+  $('#dlg-aporte').showModal();
+  formAporte.monto.focus();
+}
+function previewAporte() {
+  const monto = parsearMonto(formAporte.monto.value);
+  const el = $('#aporte-prev');
+  if (!(monto > 0)) { el.textContent = ''; return; }
+  const usdVal = formAporte.moneda.value === 'USD' ? monto : estado.tasa ? monto / estado.tasa : 0;
+  el.textContent = formAporte.moneda.value === 'USD'
+    ? `${usd(monto)}${estado.tasa ? ` (≈ Bs. ${fmt(monto * estado.tasa)})` : ''}`
+    : `Bs. ${fmt(monto)} (≈ ${usd(usdVal)})`;
+}
+formAporte.monto.addEventListener('input', previewAporte);
+formAporte.moneda.addEventListener('change', previewAporte);
+$('#aporte-cerrar').addEventListener('click', () => $('#dlg-aporte').close());
+formAporte.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const { meta, tipo } = estado.aporteDe;
+  const datos = { ...Object.fromEntries(new FormData(formAporte)), tipo };
+  try {
+    await api(`/api/metas/${meta.id}/aportes`, { method: 'POST', body: JSON.stringify(datos) });
+    $('#dlg-aporte').close();
+    await cargarAhorros();
+  } catch (ex) {
+    const err = $('#aporte-error');
+    err.textContent = ex.message;
+    err.hidden = false;
+  }
+});
+
 // ---------- Versículo del día ----------
 let indiceVers = null;
 function pintarVersiculo() {
@@ -434,6 +596,7 @@ $('#vers-compartir').addEventListener('click', async () => {
 
 function pintar() {
   pintarVersiculo();
+  pintarAhorros();
   $('#mes-titulo').textContent = nombreMes(estado.mes);
   $('#exportar').href = `/api/gastos.csv?mes=${estado.mes}`;
   pintarResumen();
@@ -691,7 +854,7 @@ async function iniciar() {
   if (monedaPref === 'USD' || monedaPref === 'VES') form.moneda.value = monedaPref;
   limpiarForm();
   pintar();
-  await Promise.all([cargarTasa(), cargarMovimientos()]);
+  await Promise.all([cargarTasa(), cargarMovimientos(), cargarAhorros()]);
 }
 
 (async () => {

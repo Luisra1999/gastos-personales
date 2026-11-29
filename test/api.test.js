@@ -178,3 +178,27 @@ test('guarda 85.432 bolívares como 85 mil', async () => {
   assert.equal(g.monto, 85432);
   assert.equal(g.monto_usd, Math.round((85432 / TASA) * 100) / 100);
 });
+
+test('ahorros: metas, aportes, retiros y límites', async () => {
+  const meta = await (await post('/api/metas', { nombre: 'Fondo de emergencia', emoji: '🛟', objetivo_usd: '500', fecha_limite: '2027-06-30' })).json();
+  assert.equal(meta.objetivo_usd, 500);
+  assert.equal(meta.ahorrado, 0);
+  assert.equal((await post(`/api/metas/${meta.id}/aportes`, { monto: '50', moneda: 'USD' })).status, 201);
+  const enBs = await (await post(`/api/metas/${meta.id}/aportes`, { monto: '5.000', moneda: 'VES' })).json();
+  assert.equal(enBs.monto_usd, 10);
+  const r = await post(`/api/metas/${meta.id}/aportes`, { tipo: 'retiro', monto: '100', moneda: 'USD' });
+  assert.equal(r.status, 400, 'no se puede retirar más de lo ahorrado');
+  const ret = await (await post(`/api/metas/${meta.id}/aportes`, { tipo: 'retiro', monto: '20', moneda: 'USD' })).json();
+  assert.equal(ret.monto_usd, -20);
+  let { metas, aportes } = await (await fetch(ctx.base + '/api/ahorros')).json();
+  assert.equal(metas.find((m) => m.id === meta.id).ahorrado, 40);
+  assert.equal(aportes.length, 3);
+  assert.equal((await fetch(`${ctx.base}/api/aportes/${ret.id}`, { method: 'DELETE' })).status, 200);
+  ({ metas } = await (await fetch(ctx.base + '/api/ahorros')).json());
+  assert.equal(metas.find((m) => m.id === meta.id).ahorrado, 60);
+  assert.equal((await post('/api/metas', { nombre: '', objetivo_usd: 0 })).status, 400);
+  await fetch(`${ctx.base}/api/metas/${meta.id}`, { method: 'DELETE' });
+  ({ metas, aportes } = await (await fetch(ctx.base + '/api/ahorros')).json());
+  assert.equal(metas.length, 0);
+  assert.equal(aportes.length, 0, 'al borrar la meta se borran sus aportes');
+});

@@ -2,7 +2,8 @@
 // Los archivos de /public los sirve Cloudflare directamente; este Worker solo atiende /api/*.
 
 import { CATEGORIAS_POR_TIPO, METODOS, SCHEMA, MIGRACIONES, esErrorColumnaDuplicada, URL_TASA, URL_TASA_EUR, hoyEn, validarGasto, convertir, aCsv, parsearTasa,
-  validarFactura, adjuntarFacturas, base64ABytes, FACTURAS_POR_MOVIMIENTO } from './logic.js';
+  validarFactura, adjuntarFacturas, base64ABytes, FACTURAS_POR_MOVIMIENTO,
+  validarMeta, validarAporte, convertirAporte, SQL_METAS, SQL_APORTES } from './logic.js';
 
 const COOKIE = 'gastos_sesion';
 const DURACION_S = 60 * 60 * 24 * 30;
@@ -186,6 +187,57 @@ async function manejarApi(request, env, fetchFn) {
     const g = convertir(gasto, await tasaParaFecha(env, gasto.fecha, hoy, fetchFn));
     const creado = await db.prepare(`INSERT INTO gastos (${COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`).bind(...valores(g)).first();
     return json(201, { ...creado, facturas: [] });
+  }
+
+  // ----- Ahorros -----
+  const leerMeta = (id) => db.prepare(`SELECT m.*, COALESCE((SELECT SUM(monto_usd) FROM aportes WHERE meta_id = m.id), 0) AS ahorrado FROM metas m WHERE m.id = ?`).bind(id).first();
+  if (ruta === '/api/ahorros' && metodo === 'GET') {
+    const [metas, aportes] = await Promise.all([db.prepare(SQL_METAS).all(), db.prepare(SQL_APORTES).all()]);
+    return json(200, { metas: metas.results, aportes: aportes.results });
+  }
+  if (ruta === '/api/metas' && metodo === 'POST') {
+    const { errores, meta } = validarMeta(await leerJson(request));
+    if (errores.length) return json(400, { error: errores.join('. ') });
+    const fila = await db.prepare('INSERT INTO metas (nombre, emoji, objetivo_usd, fecha_limite) VALUES (?, ?, ?, ?) RETURNING id')
+      .bind(meta.nombre, meta.emoji, meta.objetivo_usd, meta.fecha_limite).first();
+    return json(201, await leerMeta(fila.id));
+  }
+  const mm = ruta.match(/^\/api\/metas\/(\d+)$/);
+  if (mm) {
+    const id = Number(mm[1]);
+    if (!(await leerMeta(id))) return json(404, { error: 'Meta no encontrada' });
+    if (metodo === 'PUT') {
+      const { errores, meta } = validarMeta(await leerJson(request));
+      if (errores.length) return json(400, { error: errores.join('. ') });
+      await db.prepare('UPDATE metas SET nombre = ?, emoji = ?, objetivo_usd = ?, fecha_limite = ? WHERE id = ?')
+        .bind(meta.nombre, meta.emoji, meta.objetivo_usd, meta.fecha_limite, id).run();
+      return json(200, await leerMeta(id));
+    }
+    if (metodo === 'DELETE') {
+      await db.batch([db.prepare('DELETE FROM aportes WHERE meta_id = ?').bind(id), db.prepare('DELETE FROM metas WHERE id = ?').bind(id)]);
+      return json(200, { ok: true });
+    }
+  }
+  const ma = ruta.match(/^\/api\/metas\/(\d+)\/aportes$/);
+  if (ma && metodo === 'POST') {
+    const meta = await leerMeta(Number(ma[1]));
+    if (!meta) return json(404, { error: 'Meta no encontrada' });
+    const hoy = hoyEn(zona);
+    const { errores, aporte } = validarAporte(await leerJson(request), hoy);
+    if (errores.length) return json(400, { error: errores.join('. ') });
+    const a = convertirAporte(aporte, await tasaParaFecha(env, aporte.fecha, hoy, fetchFn));
+    if (a.tipo === 'retiro' && -a.monto_usd > meta.ahorrado + 0.005) {
+      return json(400, { error: `No puedes retirar más de lo ahorrado ($${meta.ahorrado.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })})` });
+    }
+    const fila = await db.prepare(`INSERT INTO aportes (meta_id, fecha, tipo, moneda, monto, tasa_bcv, monto_usd, nota) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`)
+      .bind(meta.id, a.fecha, a.tipo, a.moneda, a.monto, a.tasa_bcv, a.monto_usd, a.nota).first();
+    return json(201, fila);
+  }
+  const ap = ruta.match(/^\/api\/aportes\/(\d+)$/);
+  if (ap && metodo === 'DELETE') {
+    const r = await db.prepare('DELETE FROM aportes WHERE id = ?').bind(Number(ap[1])).run();
+    if (!r.meta?.changes && r.changes === 0) return json(404, { error: 'Aporte no encontrado' });
+    return json(200, { ok: true });
   }
 
   const mf = ruta.match(/^\/api\/gastos\/(\d+)\/facturas$/);

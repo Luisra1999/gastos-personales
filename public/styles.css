@@ -109,6 +109,41 @@ input:focus, select:focus { outline: 2px solid var(--verde); outline-offset: -1p
 .btn-link { background: none; border: 0; color: var(--verde); cursor: pointer; font: inherit; font-size: .9rem; text-decoration: none; padding: 0; }
 .btn-link:hover { text-decoration: underline; }
 
+/* Ahorros */
+.btn-sm { padding: 7px 14px; font-size: .88rem; }
+.btn-block { width: 100%; margin-top: 8px; }
+.ahorro-total { margin: 2px 0 0; }
+.ahorro-total strong { color: var(--texto); font-size: 1rem; }
+.ahorro-vers { margin: -4px 0 14px; font-family: Georgia, serif; font-style: italic; font-size: .92rem; color: #78350f; }
+.ahorro-vers b { font-style: normal; font-family: system-ui, sans-serif; font-size: .78rem; }
+.form-meta { display: grid; grid-template-columns: 70px 2fr 1fr 1fr; gap: 10px; align-items: end; background: var(--fondo); padding: 12px; border-radius: 12px; margin-bottom: 14px; }
+.campo-fecha { display: grid; gap: 3px; font-size: .72rem; color: var(--muted); }
+.form-meta-acc { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 16px; align-items: center; }
+.metas { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+.meta { border: 1px solid var(--borde); border-radius: 12px; padding: 14px; display: grid; gap: 8px; }
+.meta.cumplida { border-color: #6ee7b7; background: #f0fdf4; }
+.meta-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.meta-head > span:last-child { white-space: nowrap; flex-shrink: 0; }
+.meta-nombre { font-weight: 700; display: flex; gap: 8px; align-items: center; }
+.meta-emoji { font-size: 1.4rem; }
+.meta-cifras { display: flex; justify-content: space-between; align-items: baseline; font-variant-numeric: tabular-nums; }
+.meta-cifras strong { font-size: 1.3rem; color: var(--positivo); }
+.meta-pista { height: 10px; background: var(--fondo); border-radius: 99px; overflow: hidden; }
+.meta-barra { height: 100%; background: #10b981; border-radius: 99px; transition: width .4s; }
+.meta-info { font-size: .82rem; color: var(--muted); margin: 0; }
+.meta-info strong { color: var(--texto); }
+.meta-acc { display: flex; gap: 8px; }
+.meta-acc .btn { flex: 1; padding: 7px 10px; font-size: .85rem; }
+.btn-sec { background: var(--fondo); color: var(--texto); }
+.btn-sec:hover { background: #e2e8f0; }
+.meta-movs { list-style: none; margin: 0; padding: 6px 0 0; border-top: 1px dashed var(--borde); display: grid; gap: 3px; font-size: .78rem; }
+.meta-movs li { display: flex; justify-content: space-between; gap: 6px; align-items: center; color: var(--muted); }
+.meta-movs .icono { font-size: .75rem; padding: 0 4px; }
+.dlg { border: 0; border-radius: var(--radio); padding: 0; width: min(420px, 94vw); box-shadow: 0 20px 60px rgba(15, 23, 42, .3); }
+.dlg::backdrop { background: rgba(15, 23, 42, .55); }
+.dlg-cuerpo { padding: 16px; display: grid; gap: 8px; }
+.form-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
 /* Calendario + categorías */
 .grid-main { display: grid; grid-template-columns: 1.6fr 1fr; gap: 20px; align-items: start; }
 
@@ -207,6 +242,8 @@ tr:last-child td { border-bottom: 0; }
   .stats { grid-template-columns: repeat(2, 1fr); }
 }
 @media (max-width: 640px) {
+  .form-meta { grid-template-columns: 64px 1fr; }
+  .form-meta input[name="objetivo_usd"], .form-meta .campo-fecha { grid-column: span 1; }
   .form-grid { grid-template-columns: 1fr 1fr; }
   .stats { grid-template-columns: 1fr 1fr; }
   .stat-hero { grid-column: span 2; }

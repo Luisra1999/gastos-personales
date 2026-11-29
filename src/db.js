@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 
-import { SCHEMA, MIGRACIONES, esErrorColumnaDuplicada, adjuntarFacturas } from './logic.js';
+import { SCHEMA, MIGRACIONES, esErrorColumnaDuplicada, adjuntarFacturas, SQL_METAS, SQL_APORTES } from './logic.js';
 
 export { CATEGORIAS, CATEGORIAS_POR_TIPO, METODOS, MONEDAS } from './logic.js';
 
@@ -35,6 +35,17 @@ export function abrirDb(ruta) {
     insertarFactura: db.prepare('INSERT INTO facturas (gasto_id, mime, datos) VALUES (?, ?, ?)'),
     obtenerFactura: db.prepare('SELECT * FROM facturas WHERE id = ?'),
     borrarFactura: db.prepare('DELETE FROM facturas WHERE id = ?'),
+    metas: db.prepare(SQL_METAS),
+    aportes: db.prepare(SQL_APORTES),
+    meta: db.prepare(`SELECT m.*, COALESCE((SELECT SUM(monto_usd) FROM aportes WHERE meta_id = m.id), 0) AS ahorrado FROM metas m WHERE m.id = ?`),
+    insertarMeta: db.prepare('INSERT INTO metas (nombre, emoji, objetivo_usd, fecha_limite) VALUES (:nombre, :emoji, :objetivo_usd, :fecha_limite)'),
+    actualizarMeta: db.prepare('UPDATE metas SET nombre = :nombre, emoji = :emoji, objetivo_usd = :objetivo_usd, fecha_limite = :fecha_limite WHERE id = :id'),
+    borrarMeta: db.prepare('DELETE FROM metas WHERE id = ?'),
+    borrarAportesDe: db.prepare('DELETE FROM aportes WHERE meta_id = ?'),
+    insertarAporte: db.prepare(`INSERT INTO aportes (meta_id, fecha, tipo, moneda, monto, tasa_bcv, monto_usd, nota)
+      VALUES (:meta_id, :fecha, :tipo, :moneda, :monto, :tasa_bcv, :monto_usd, :nota)`),
+    aporte: db.prepare('SELECT * FROM aportes WHERE id = ?'),
+    borrarAporte: db.prepare('DELETE FROM aportes WHERE id = ?'),
     guardarTasa: db.prepare(`INSERT INTO tasas (fecha, valor) VALUES (?, ?)
       ON CONFLICT(fecha) DO UPDATE SET valor = excluded.valor, obtenida_en = datetime('now')`),
     ultimaTasa: db.prepare('SELECT fecha, valor FROM tasas ORDER BY fecha DESC LIMIT 1'),
@@ -58,6 +69,17 @@ export function abrirDb(ruta) {
       return q.borrar.run(id).changes > 0;
     },
     contarFacturas: (gastoId) => q.contarFacturas.get(gastoId).n,
+    ahorros: () => ({ metas: q.metas.all(), aportes: q.aportes.all() }),
+    meta: (id) => q.meta.get(id),
+    insertarMeta: (m) => q.meta.get(q.insertarMeta.run(m).lastInsertRowid),
+    actualizarMeta: (id, m) => (q.actualizarMeta.run({ ...m, id }).changes ? q.meta.get(id) : null),
+    borrarMeta: (id) => {
+      q.borrarAportesDe.run(id);
+      return q.borrarMeta.run(id).changes > 0;
+    },
+    insertarAporte: (a) => q.aporte.get(q.insertarAporte.run(a).lastInsertRowid),
+    aporte: (id) => q.aporte.get(id),
+    borrarAporte: (id) => q.borrarAporte.run(id).changes > 0,
     insertarFactura: (gastoId, f) => Number(q.insertarFactura.run(gastoId, f.mime, f.datos).lastInsertRowid),
     obtenerFactura: (id) => q.obtenerFactura.get(id),
     borrarFactura: (id) => q.borrarFactura.run(id).changes > 0,

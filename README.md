@@ -9,6 +9,7 @@ App personal para registrar tus **ingresos y egresos** en **dólares o bolívare
 - **Ingresos vs egresos** de los últimos 6 meses.
 - **Fotos de facturas**: adjunta fotos (se comprimen en el teléfono) y míralas desde la lista.
 - Tasa oficial del **dólar y del euro** del BCV.
+- **Ahorros**: metas con barra de progreso, aportes y retiros en $ o Bs., y cuánto apartar al mes para llegar a tiempo.
 - **Palabra del día**: versículos sobre la buena administración del dinero (Reina-Valera 1909) y recordatorio del diezmo del mes.
 - Convierte automáticamente a USD y Bs con la tasa BCV vigente (y guarda la tasa usada en cada gasto).
 - Editar, borrar y exportar a CSV (se abre en Excel).
@@ -109,6 +110,10 @@ test/              Tests con node:test
 | GET | `/api/gastos.csv?mes=AAAA-MM` | Exportar CSV |
 | POST | `/api/gastos/:id/facturas` | Subir foto de factura (`{ mime, datos }` en base64) |
 | GET / DELETE | `/api/facturas/:id` | Ver o borrar una foto |
+| GET | `/api/ahorros` | Metas de ahorro y sus movimientos |
+| POST / PUT / DELETE | `/api/metas` · `/api/metas/:id` | Crear, editar o borrar una meta |
+| POST | `/api/metas/:id/aportes` | Aportar o retirar (`tipo`: `aporte` o `retiro`) |
+| DELETE | `/api/aportes/:id` | Borrar un movimiento de ahorro |
 
 Ejemplo para crear un gasto:
 
