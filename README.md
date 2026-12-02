@@ -11,6 +11,7 @@ App personal para registrar tus **ingresos y egresos** en **dólares o bolívare
 - Tasa oficial del **dólar y del euro** del BCV.
 - **Vista Pareto 80/20**: qué pocas categorías o gastos se llevan el 80% de tu dinero (sin contar diezmos y ofrendas).
 - **Cuenta de trading**: los depósitos cuentan como egreso y los retiros como ingreso; ganancias y pérdidas solo mueven el saldo de la cuenta. Saldo, resultado acumulado y del mes, % recuperado y gráfico de evolución.
+- **Presupuestos**: límite mensual por categoría o total, vista por mes o quincena (1–15 / 16–fin), cuánto te queda por día y aviso al registrar un gasto que se acerca o pasa del límite.
 - **Ahorros**: metas con barra de progreso, aportes y retiros en $ o Bs., y cuánto apartar al mes para llegar a tiempo.
 - **Palabra del día**: versículos sobre la buena administración del dinero (Reina-Valera 1909) y recordatorio del diezmo del mes.
 - Convierte automáticamente a USD y Bs con la tasa BCV vigente (y guarda la tasa usada en cada gasto).
@@ -112,6 +113,9 @@ test/              Tests con node:test
 | GET | `/api/gastos.csv?mes=AAAA-MM` | Exportar CSV |
 | POST | `/api/gastos/:id/facturas` | Subir foto de factura (`{ mime, datos }` en base64) |
 | GET / DELETE | `/api/facturas/:id` | Ver o borrar una foto |
+| GET | `/api/presupuestos` | Límites mensuales por categoría |
+| PUT | `/api/presupuestos` | Crea o cambia un límite (`categoria`, `limite_usd`) |
+| DELETE | `/api/presupuestos/:categoria` | Quita un límite |
 | GET | `/api/ahorros` | Metas de ahorro y sus movimientos |
 | POST / PUT / DELETE | `/api/metas` · `/api/metas/:id` | Crear, editar o borrar una meta |
 | POST | `/api/metas/:id/aportes` | Aportar o retirar (`tipo`: `aporte` o `retiro`) |

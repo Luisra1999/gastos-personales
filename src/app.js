@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { join, extname, normalize } from 'node:path';
 import { CATEGORIAS_POR_TIPO, METODOS, hoyEn, validarGasto, convertir, aCsv, validarFactura, FACTURAS_POR_MOVIMIENTO,
   validarMeta, validarAporte, convertirAporte,
-  validarTrading, convertirTrading, gastoDeTrading, saldoTrading } from './logic.js';
+  validarTrading, convertirTrading, gastoDeTrading, saldoTrading, validarPresupuesto } from './logic.js';
 
 export { hoyEn, validarGasto, convertir } from './logic.js';
 
@@ -136,6 +136,19 @@ export function crearApp({ store, tasas, tasasEur, auth, publicDir, zona = 'Amer
       const m = store.marcarSaldoInicial(Number(mt[1]));
       if (!m) return enviar(res, 404, { error: 'Depósito no encontrado' });
       return enviar(res, 200, m);
+    }
+
+    // ----- Presupuestos -----
+    if (ruta === '/api/presupuestos' && metodo === 'GET') return enviar(res, 200, store.presupuestos());
+    if (ruta === '/api/presupuestos' && metodo === 'PUT') {
+      const { errores, presupuesto } = validarPresupuesto(await leerJson(req));
+      if (errores.length) return enviar(res, 400, { error: errores.join('. ') });
+      return enviar(res, 200, store.guardarPresupuesto(presupuesto));
+    }
+    const mp = ruta.match(/^\/api\/presupuestos\/(.+)$/);
+    if (mp && metodo === 'DELETE') {
+      if (!store.borrarPresupuesto(decodeURIComponent(mp[1]))) return enviar(res, 404, { error: 'Presupuesto no encontrado' });
+      return enviar(res, 200, { ok: true });
     }
 
     // ----- Ahorros -----

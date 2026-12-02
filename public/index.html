@@ -133,6 +133,39 @@
     </section>
 
     <!-- Ahorros -->
+    <!-- Presupuestos -->
+    <section class="card" id="presupuestos">
+      <div class="card-head card-head-wrap">
+        <div>
+          <h2>📊 Presupuestos</h2>
+          <p class="muted" id="pres-resumen"></p>
+        </div>
+        <div class="pres-ctrl">
+          <div class="segmented segmented-sm" role="radiogroup" aria-label="Periodo">
+            <label><input type="radio" name="pres-periodo" value="mes" checked><span>Mes</span></label>
+            <label><input type="radio" name="pres-periodo" value="q1"><span>1–15</span></label>
+            <label><input type="radio" name="pres-periodo" value="q2"><span>16–fin</span></label>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-nuevo-pres">+ Presupuesto</button>
+        </div>
+      </div>
+      <p class="ahorro-vers" id="pres-vers"></p>
+
+      <form id="form-pres" class="form-pres" hidden>
+        <label><span>Categoría</span><select name="categoria" id="pres-cat"></select></label>
+        <label><span>Límite al mes ($)</span><input name="limite_usd" type="text" inputmode="decimal" placeholder="ej. 150" required></label>
+        <div class="form-meta-acc">
+          <button type="button" class="btn-link" id="cancelar-pres">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Guardar</button>
+        </div>
+      </form>
+
+      <div id="pres-lista" class="pres-lista"></div>
+      <p class="nota" id="pres-nota">La rayita sobre cada barra marca cuánto del periodo ya pasó: si la barra la supera, vas gastando más rápido de lo planeado. En quincena se usa la mitad del límite mensual; el total no cuenta los depósitos a trading.</p>
+      <p id="pres-vacio" class="muted vacio" hidden>Ponle un límite a lo que más se te va (comida, ocio, compras…) o uno general para todo el mes. En quincena se usa la mitad del límite.</p>
+    </section>
+
+    <!-- Ahorros -->
     <section class="card" id="ahorros">
       <div class="card-head card-head-wrap">
         <div>

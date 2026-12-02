@@ -22,6 +22,7 @@ const estado = {
   editandoMeta: null,
   aporteDe: null, // { meta, tipo }
   trading: [],
+  presupuestos: [],
 };
 
 // ---------- Utilidades ----------
@@ -491,6 +492,141 @@ function pintarLista() {
   }
 }
 
+// ---------- Presupuestos ----------
+const TOTAL = 'Total';
+let presPeriodo = 'mes';
+async function cargarPresupuestos() {
+  try { estado.presupuestos = await api('/api/presupuestos'); } catch { /* la sección queda vacía */ }
+  pintarPresupuestos();
+}
+
+// Rango [desde, hasta] (AAAA-MM-DD) del periodo elegido dentro del mes visible.
+function rangoPeriodo(mes, periodo) {
+  const ultimo = new Date(Number(mes.slice(0, 4)), Number(mes.slice(5, 7)), 0).getDate();
+  const d = (n) => `${mes}-${String(n).padStart(2, '0')}`;
+  if (periodo === 'q1') return { desde: d(1), hasta: d(15), dias: 15 };
+  if (periodo === 'q2') return { desde: d(16), hasta: d(ultimo), dias: ultimo - 15 };
+  return { desde: d(1), hasta: d(ultimo), dias: ultimo };
+}
+
+// Lo gastado por presupuesto en un periodo. El total no cuenta depósitos a trading (son inversión).
+function gastadoEn(cat, desde, hasta) {
+  return sumaUsd(estado.movs.filter((g) => tipoDe(g) === 'egreso' && g.fecha >= desde && g.fecha <= hasta &&
+    (cat === TOTAL ? !g.trading : g.categoria === cat)));
+}
+
+function estadoPres(gastado, limite) {
+  const pct = limite > 0 ? (gastado / limite) * 100 : 0;
+  return { pct, clase: pct > 100 ? 'pasado' : pct >= 80 ? 'alerta' : 'ok', etiqueta: pct > 100 ? '✕ Te pasaste' : pct >= 80 ? '⚠ Cerca del límite' : '✓ Vas bien' };
+}
+
+function pintarPresupuestos() {
+  const lista = [...(estado.presupuestos || [])].sort((a, b) => (a.categoria === TOTAL ? -1 : b.categoria === TOTAL ? 1 : a.categoria.localeCompare(b.categoria)));
+  const { desde, hasta, dias } = rangoPeriodo(estado.mes, presPeriodo);
+  const factor = presPeriodo === 'mes' ? 1 : 0.5;
+  const enCurso = estado.hoy >= desde && estado.hoy <= hasta;
+  const pasado = estado.hoy > hasta;
+  const transcurridos = enCurso ? Number(estado.hoy.slice(8)) - Number(desde.slice(8)) + 1 : pasado ? dias : 0;
+  const quedan = dias - transcurridos + (enCurso ? 1 : 0); // hoy todavía cuenta
+
+  const vp = VERSICULOS.filter((v) => v.tema === 'planificacion');
+  $('#pres-vers').innerHTML = vp.length ? (() => { const v = vp[indiceDelDia(estado.hoy || '2026-01-01') % vp.length]; return `«${esc(v.texto)}» <b>— ${esc(v.ref)}</b>`; })() : '';
+
+  const cont = $('#pres-lista');
+  cont.innerHTML = '';
+  $('#pres-vacio').hidden = lista.length > 0;
+  $('#pres-nota').hidden = !lista.length;
+  const nombrePeriodo = presPeriodo === 'mes' ? nombreMes(estado.mes) : `${presPeriodo === 'q1' ? 'la 1ª' : 'la 2ª'} quincena de ${MESES[Number(estado.mes.slice(5, 7)) - 1]}`;
+  if (!lista.length) { $('#pres-resumen').textContent = 'Decide antes cuánto puedes gastar y la app te avisa cuando te acerques.'; return; }
+  const pasados = lista.filter((p) => gastadoEn(p.categoria, desde, hasta) > p.limite_usd * factor + 0.005).length;
+  $('#pres-resumen').innerHTML = `${nombrePeriodo[0].toUpperCase() + nombrePeriodo.slice(1)} · ` +
+    (pasados ? `<span class="neg">${pasados} ${pasados === 1 ? 'presupuesto excedido' : 'presupuestos excedidos'}</span>` : '<span class="pos">todo dentro del límite</span>');
+
+  for (const p of lista) {
+    const limite = p.limite_usd * factor;
+    const gastado = gastadoEn(p.categoria, desde, hasta);
+    const resta = limite - gastado;
+    const { pct, clase, etiqueta } = estadoPres(gastado, limite);
+    let info;
+    if (resta < -0.005) info = `Te pasaste por <strong class="neg">${usd(-resta)}</strong>`;
+    else if (enCurso) info = `Te quedan <strong>${usd(resta)}</strong> · <strong>${usd(resta / quedan)}</strong> ${quedan === 1 ? 'para hoy' : `al día los próximos ${quedan} días`}`;
+    else if (pasado) info = `Cerraste con <strong class="pos">${usd(resta)}</strong> de margen`;
+    else info = `Disponible: <strong>${usd(limite)}</strong>`;
+    const ritmo = enCurso ? (transcurridos / dias) * 100 : null;
+    if (enCurso && clase === 'ok' && transcurridos >= 7 && pct > ritmo + 15) info += ' · <span class="neg">vas más rápido de lo previsto</span>';
+
+    const div = document.createElement('div');
+    div.className = `pres${p.categoria === TOTAL ? ' total' : ''}`;
+    div.innerHTML = `
+      <div class="pres-head"><span>${p.categoria === TOTAL ? '🧾 Todos los gastos' : esc(p.categoria)}</span>
+        <span><span class="pres-estado ${clase}">${etiqueta}</span><button class="icono editar" title="Cambiar límite">✎</button><button class="icono borrar" title="Quitar presupuesto">✕</button></span></div>
+      <div class="pres-cifras"><strong>${usd(gastado)}</strong><span class="muted">de ${usd(limite)} · ${fmt(pct, 0)}%</span></div>
+      <div class="pres-pista" role="progressbar" aria-valuenow="${Math.round(pct)}" aria-valuemin="0" aria-valuemax="100" aria-label="${esc(p.categoria)}">
+        <div class="pres-barra ${clase}" style="width:${Math.min(100, pct)}%"></div>
+        ${ritmo !== null && enCurso ? `<div class="pres-ritmo" style="left:calc(${ritmo}% - 1px)" title="Hoy: llevas ${fmt(ritmo, 0)}% del periodo"></div>` : ''}
+      </div>
+      <p class="pres-info">${info}</p>`;
+    div.querySelector('.editar').addEventListener('click', () => abrirFormPres(p));
+    div.querySelector('.borrar').addEventListener('click', async () => {
+      if (!confirm(`¿Quitar el presupuesto de ${p.categoria === TOTAL ? 'todos los gastos' : p.categoria}?`)) return;
+      await api(`/api/presupuestos/${encodeURIComponent(p.categoria)}`, { method: 'DELETE' }).catch((ex) => aviso(ex.message));
+      cargarPresupuestos();
+    });
+    cont.append(div);
+  }
+}
+
+const formPres = $('#form-pres');
+function abrirFormPres(p) {
+  const sel = $('#pres-cat');
+  sel.innerHTML = '';
+  sel.add(new Option('Todos los gastos (total)', TOTAL));
+  (estado.categorias.egreso || []).forEach((c) => sel.add(new Option(c, c)));
+  if (p) sel.value = p.categoria;
+  else {
+    const usadas = new Set((estado.presupuestos || []).map((x) => x.categoria));
+    sel.value = [...sel.options].find((o) => !usadas.has(o.value))?.value || TOTAL;
+  }
+  formPres.limite_usd.value = p ? fmt(p.limite_usd) : '';
+  formPres.hidden = false;
+  formPres.limite_usd.focus();
+}
+$('#btn-nuevo-pres').addEventListener('click', () => abrirFormPres(null));
+$('#cancelar-pres').addEventListener('click', () => { formPres.hidden = true; });
+formPres.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    await api('/api/presupuestos', { method: 'PUT', body: JSON.stringify({ categoria: formPres.categoria.value, limite_usd: parsearMonto(formPres.limite_usd.value) }) });
+    formPres.hidden = true;
+    formPres.reset();
+    await cargarPresupuestos();
+  } catch (ex) {
+    aviso(`No se pudo guardar el presupuesto: ${ex.message}`);
+  }
+});
+document.querySelectorAll('input[name="pres-periodo"]').forEach((r) => r.addEventListener('change', () => {
+  presPeriodo = r.value;
+  guardarPref('gastos.presPeriodo', r.value);
+  pintarPresupuestos();
+}));
+
+// Tras registrar un egreso, avisa si ese presupuesto (o el total) se acerca o pasa del límite este mes.
+function avisoPresupuesto(mov) {
+  if (!mov || tipoDe(mov) !== 'egreso' || !estado.presupuestos?.length) return;
+  const mes = mov.fecha.slice(0, 7);
+  const { desde, hasta } = rangoPeriodo(mes, 'mes');
+  const msgs = [];
+  for (const p of estado.presupuestos) {
+    if (p.categoria !== TOTAL && p.categoria !== mov.categoria) continue;
+    const gastado = gastadoEn(p.categoria, desde, hasta);
+    const pct = (gastado / p.limite_usd) * 100;
+    const nombre = p.categoria === TOTAL ? 'tu presupuesto total' : `tu presupuesto de ${p.categoria}`;
+    if (pct > 100) msgs.push(`Te pasaste de ${nombre}: llevas ${usd(gastado)} de ${usd(p.limite_usd)}.`);
+    else if (pct >= 80) msgs.push(`Ojo: ya usaste el ${fmt(pct, 0)}% de ${nombre} (quedan ${usd(p.limite_usd - gastado)}).`);
+  }
+  if (msgs.length) aviso(msgs.join(' '));
+}
+
 // ---------- Ahorros ----------
 async function cargarAhorros() {
   try {
@@ -862,6 +998,7 @@ $('#vers-compartir').addEventListener('click', async () => {
 
 function pintar() {
   pintarVersiculo();
+  pintarPresupuestos();
   pintarAhorros();
   pintarTrading();
   $('#mes-titulo').textContent = nombreMes(estado.mes);
@@ -1075,6 +1212,7 @@ form.addEventListener('submit', async (e) => {
     estado.mes = datos.fecha.slice(0, 7);
     limpiarForm();
     await cargarMovimientos();
+    avisoPresupuesto(mov);
   } catch (ex) {
     aviso(`No se pudo guardar: ${ex.message}`);
   } finally {
@@ -1120,9 +1258,14 @@ async function iniciar() {
   llenarCategorias('egreso');
   const monedaPref = leerPref('gastos.moneda');
   if (monedaPref === 'USD' || monedaPref === 'VES') form.moneda.value = monedaPref;
+  const perPref = leerPref('gastos.presPeriodo');
+  if (['mes', 'q1', 'q2'].includes(perPref)) {
+    presPeriodo = perPref;
+    document.querySelector(`input[name="pres-periodo"][value="${perPref}"]`).checked = true;
+  }
   limpiarForm();
   pintar();
-  await Promise.all([cargarTasa(), cargarMovimientos(), cargarAhorros(), cargarTrading()]);
+  await Promise.all([cargarTasa(), cargarMovimientos(), cargarAhorros(), cargarTrading(), cargarPresupuestos()]);
 }
 
 (async () => {

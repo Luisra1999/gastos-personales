@@ -244,3 +244,16 @@ test('trading: saldo inicial no se descuenta y un depósito se puede convertir',
   await fetch(`${ctx.base}/api/trading/${ini.id}`, { method: 'DELETE' });
   await fetch(`${ctx.base}/api/trading/${dep.id}`, { method: 'DELETE' });
 });
+
+test('presupuestos: crear, actualizar, listar y borrar', async () => {
+  const put = (cuerpo) => fetch(ctx.base + '/api/presupuestos', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(cuerpo) });
+  assert.equal((await put({ categoria: 'Comida', limite_usd: '120' })).status, 200);
+  assert.equal((await put({ categoria: 'Total', limite_usd: '1.250,50' })).status, 200);
+  assert.equal((await put({ categoria: 'Comida', limite_usd: '150' })).status, 200);
+  assert.equal((await put({ categoria: 'Sueldo', limite_usd: '10' })).status, 400, 'solo categorías de gasto');
+  assert.equal((await put({ categoria: 'Comida', limite_usd: '0' })).status, 400);
+  const lista = await (await fetch(ctx.base + '/api/presupuestos')).json();
+  assert.deepEqual(lista, [{ categoria: 'Comida', limite_usd: 150 }, { categoria: 'Total', limite_usd: 1250.5 }]);
+  assert.equal((await fetch(ctx.base + '/api/presupuestos/Comida', { method: 'DELETE' })).status, 200);
+  assert.equal((await fetch(ctx.base + '/api/presupuestos/Comida', { method: 'DELETE' })).status, 404);
+});

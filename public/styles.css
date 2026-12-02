@@ -334,3 +334,30 @@ tr:last-child td { border-bottom: 0; }
   #lista .desc { font-weight: 600; }
   #lista .sub { font-weight: 400; }
 }
+
+/* Presupuestos */
+.pres-ctrl { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.form-pres { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: end; background: var(--fondo); padding: 12px; border-radius: 12px; margin-bottom: 14px; }
+.form-pres label { display: grid; gap: 4px; font-size: .8rem; color: var(--muted); }
+.pres-lista { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+.pres { border: 1px solid var(--borde); border-radius: 12px; padding: 12px 14px; display: grid; gap: 7px; }
+.pres.total { grid-column: 1 / -1; background: var(--fondo); border-color: transparent; }
+.pres-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-weight: 700; }
+.pres-head > span:last-child { white-space: nowrap; }
+.pres-cifras { display: flex; justify-content: space-between; align-items: baseline; font-variant-numeric: tabular-nums; gap: 8px; }
+.pres-cifras strong { font-size: 1.15rem; }
+.pres-pista { position: relative; height: 10px; background: var(--fondo); border-radius: 99px; }
+.pres.total .pres-pista { background: var(--superficie); }
+.pres-barra { height: 100%; border-radius: 99px; transition: width .4s; min-width: 3px; }
+.pres-barra.ok { background: #10b981; }
+.pres-barra.alerta { background: #f59e0b; }
+.pres-barra.pasado { background: #dc2626; }
+.pres-ritmo { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--texto); opacity: .55; border-radius: 2px; }
+.pres-info { font-size: .82rem; color: var(--muted); margin: 0; }
+.pres-info strong { color: var(--texto); }
+.pres-estado { font-size: .75rem; font-weight: 700; padding: 2px 8px; border-radius: 99px; }
+.pres-estado.ok { background: #d1fae5; color: #065f46; }
+.pres-estado.alerta { background: #fef3c7; color: #92400e; }
+.pres-estado.pasado { background: #fee2e2; color: #991b1b; }
+@media (max-width: 640px) { .form-pres { grid-template-columns: 1fr; } }
+.pres-info strong.neg { color: var(--negativo); } .pres-info strong.pos { color: var(--positivo); }

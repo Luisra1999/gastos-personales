@@ -125,3 +125,13 @@ test('trading en el Worker: convertir depósito en saldo inicial', async () => {
   const ini = await (await llamar('/api/trading', { method: 'POST', body: JSON.stringify({ tipo: 'deposito', monto: 50, moneda: 'USD', sin_egreso: true }) })).json();
   assert.equal(ini.gasto_id, null);
 });
+
+test('worker: presupuestos', async () => {
+  const put = (cuerpo) => llamar('/api/presupuestos', { method: 'PUT', body: JSON.stringify(cuerpo) });
+  assert.equal((await put({ categoria: 'Diezmos y ofrendas', limite_usd: 40 })).status, 200);
+  assert.equal((await put({ categoria: 'Diezmos y ofrendas', limite_usd: 45 })).status, 200);
+  assert.equal((await put({ categoria: 'Nada', limite_usd: 45 })).status, 400);
+  assert.deepEqual(await (await llamar('/api/presupuestos')).json(), [{ categoria: 'Diezmos y ofrendas', limite_usd: 45 }]);
+  assert.equal((await llamar('/api/presupuestos/' + encodeURIComponent('Diezmos y ofrendas'), { method: 'DELETE' })).status, 200);
+  assert.equal((await llamar('/api/presupuestos/Comida', { method: 'DELETE' })).status, 404);
+});

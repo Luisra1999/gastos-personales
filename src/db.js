@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 
-import { SCHEMA, MIGRACIONES, esErrorColumnaDuplicada, adjuntarFacturas, SQL_METAS, SQL_APORTES, SQL_TRADING, marcarTrading } from './logic.js';
+import { SCHEMA, MIGRACIONES, esErrorColumnaDuplicada, adjuntarFacturas, SQL_METAS, SQL_APORTES, SQL_TRADING, marcarTrading, SQL_PRESUPUESTOS } from './logic.js';
 
 export { CATEGORIAS, CATEGORIAS_POR_TIPO, METODOS, MONEDAS } from './logic.js';
 
@@ -35,6 +35,10 @@ export function abrirDb(ruta) {
     insertarFactura: db.prepare('INSERT INTO facturas (gasto_id, mime, datos) VALUES (?, ?, ?)'),
     obtenerFactura: db.prepare('SELECT * FROM facturas WHERE id = ?'),
     borrarFactura: db.prepare('DELETE FROM facturas WHERE id = ?'),
+    presupuestos: db.prepare(SQL_PRESUPUESTOS),
+    guardarPresupuesto: db.prepare(`INSERT INTO presupuestos (categoria, limite_usd) VALUES (:categoria, :limite_usd)
+      ON CONFLICT(categoria) DO UPDATE SET limite_usd = excluded.limite_usd`),
+    borrarPresupuesto: db.prepare('DELETE FROM presupuestos WHERE categoria = ?'),
     metas: db.prepare(SQL_METAS),
     aportes: db.prepare(SQL_APORTES),
     meta: db.prepare(`SELECT m.*, COALESCE((SELECT SUM(monto_usd) FROM aportes WHERE meta_id = m.id), 0) AS ahorrado FROM metas m WHERE m.id = ?`),
@@ -78,6 +82,9 @@ export function abrirDb(ruta) {
       return q.borrar.run(id).changes > 0;
     },
     contarFacturas: (gastoId) => q.contarFacturas.get(gastoId).n,
+    presupuestos: () => q.presupuestos.all(),
+    guardarPresupuesto: (p) => { q.guardarPresupuesto.run(p); return p; },
+    borrarPresupuesto: (categoria) => q.borrarPresupuesto.run(categoria).changes > 0,
     ahorros: () => ({ metas: q.metas.all(), aportes: q.aportes.all() }),
     meta: (id) => q.meta.get(id),
     insertarMeta: (m) => q.meta.get(q.insertarMeta.run(m).lastInsertRowid),

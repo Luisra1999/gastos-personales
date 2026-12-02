@@ -79,7 +79,25 @@ export const SCHEMA = [
     gasto_id INTEGER,
     creado_en TEXT NOT NULL DEFAULT (datetime('now'))
   )`,
+  `CREATE TABLE IF NOT EXISTS presupuestos (
+    categoria TEXT PRIMARY KEY,
+    limite_usd REAL NOT NULL CHECK (limite_usd > 0)
+  )`,
 ];
+
+// ---------- Presupuestos ----------
+// Un límite mensual en USD por categoría de egreso, o 'Total' para todo el gasto del mes.
+export const PRESUPUESTO_TOTAL = 'Total';
+export const SQL_PRESUPUESTOS = 'SELECT categoria, limite_usd FROM presupuestos ORDER BY categoria';
+
+export function validarPresupuesto(b) {
+  const errores = [];
+  const categoria = String(b.categoria ?? '').trim();
+  const limite_usd = r2(parsearMonto(b.limite_usd ?? b.limite));
+  if (categoria !== PRESUPUESTO_TOTAL && !CATEGORIAS_POR_TIPO.egreso.includes(categoria)) errores.push('Elige una categoría de gasto válida');
+  if (!(limite_usd > 0)) errores.push('El límite debe ser un monto mayor que cero');
+  return { errores, presupuesto: { categoria, limite_usd } };
+}
 
 // ---------- Ahorros ----------
 export const SQL_METAS = `SELECT m.*, COALESCE(SUM(a.monto_usd), 0) AS ahorrado, COUNT(a.id) AS movimientos

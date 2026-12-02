@@ -4,7 +4,8 @@
 import { CATEGORIAS_POR_TIPO, METODOS, SCHEMA, MIGRACIONES, esErrorColumnaDuplicada, URL_TASA, URL_TASA_EUR, hoyEn, validarGasto, convertir, aCsv, parsearTasa,
   validarFactura, adjuntarFacturas, base64ABytes, FACTURAS_POR_MOVIMIENTO,
   validarMeta, validarAporte, convertirAporte, SQL_METAS, SQL_APORTES,
-  validarTrading, convertirTrading, gastoDeTrading, saldoTrading, SQL_TRADING, marcarTrading } from './logic.js';
+  validarTrading, convertirTrading, gastoDeTrading, saldoTrading, SQL_TRADING, marcarTrading,
+  validarPresupuesto, SQL_PRESUPUESTOS } from './logic.js';
 
 const COOKIE = 'gastos_sesion';
 const DURACION_S = 60 * 60 * 24 * 30;
@@ -236,6 +237,22 @@ async function manejarApi(request, env, fetchFn) {
     const ops = [db.prepare('DELETE FROM trading_movs WHERE id = ?').bind(m.id)];
     if (m.gasto_id) ops.push(db.prepare('DELETE FROM facturas WHERE gasto_id = ?').bind(m.gasto_id), db.prepare('DELETE FROM gastos WHERE id = ?').bind(m.gasto_id));
     await db.batch(ops);
+    return json(200, { ok: true });
+  }
+
+  // ----- Presupuestos -----
+  if (ruta === '/api/presupuestos' && metodo === 'GET') return json(200, (await db.prepare(SQL_PRESUPUESTOS).all()).results);
+  if (ruta === '/api/presupuestos' && metodo === 'PUT') {
+    const { errores, presupuesto } = validarPresupuesto(await leerJson(request));
+    if (errores.length) return json(400, { error: errores.join('. ') });
+    await db.prepare(`INSERT INTO presupuestos (categoria, limite_usd) VALUES (?, ?)
+      ON CONFLICT(categoria) DO UPDATE SET limite_usd = excluded.limite_usd`).bind(presupuesto.categoria, presupuesto.limite_usd).run();
+    return json(200, presupuesto);
+  }
+  const mp = ruta.match(/^\/api\/presupuestos\/(.+)$/);
+  if (mp && metodo === 'DELETE') {
+    const r = await db.prepare('DELETE FROM presupuestos WHERE categoria = ?').bind(decodeURIComponent(mp[1])).run();
+    if (!(r.meta?.changes ?? r.changes)) return json(404, { error: 'Presupuesto no encontrado' });
     return json(200, { ok: true });
   }
 
