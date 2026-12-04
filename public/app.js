@@ -242,6 +242,7 @@ function pintarCalendario() {
         estado.dia = estado.dia === fecha ? null : fecha;
         ocultarTip();
         pintar();
+        if (estado.dia) $('#cal-detalle').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       });
       cont.append(btn);
     }
@@ -256,6 +257,56 @@ function pintarCalendario() {
 }
 
 // ---------- ¿En qué se va tu dinero? ----------
+// Desglose del día tocado en el calendario: en qué entró y en qué salió el dinero.
+function pintarDetalleDia() {
+  const panel = $('#cal-detalle');
+  if (!estado.dia || estado.dia.slice(0, 7) !== estado.mes) { panel.hidden = true; panel.innerHTML = ''; return; }
+  const movs = estado.movs.filter((g) => g.fecha === estado.dia);
+  const ing = movs.filter((g) => tipoDe(g) === 'ingreso').sort((a, b) => b.monto_usd - a.monto_usd);
+  const egr = movs.filter((g) => tipoDe(g) === 'egreso').sort((a, b) => b.monto_usd - a.monto_usd);
+  const tIng = sumaUsd(ing), tEgr = sumaUsd(egr), bal = tIng - tEgr;
+  const filas = (lista, clase) => lista.map((g) => `
+      <li data-id="${g.id}">
+        <span class="cd-desc"><span class="cd-nombre">${esc(g.descripcion)}</span>
+          <span class="cd-meta">${esc(g.categoria)} · ${esc(g.metodo_pago)}${g.trading ? ' · 📈' : ''}${g.facturas?.length ? ` · <button type="button" class="btn-link cd-foto">📎 ${g.facturas.length}</button>` : ''}</span></span>
+        <span class="cd-monto"><b class="${clase}">${usd(g.monto_usd)}</b>${g.moneda === 'VES' ? `<span class="cd-bs">Bs. ${fmt(g.monto)}</span>` : ''}</span>
+      </li>`).join('');
+  // Resumen por categoría, solo si hay varias.
+  const porCat = (lista) => {
+    const m = {};
+    for (const g of lista) m[g.categoria] = (m[g.categoria] || 0) + g.monto_usd;
+    const e = Object.entries(m).sort((a, b) => b[1] - a[1]);
+    return e.length > 1 ? `<p class="cd-cats">${e.map(([c, v]) => `${esc(c)} <b>${usd(v)}</b>`).join(' · ')}</p>` : '';
+  };
+  const col = (titulo, lista, total, clase, vacio) => `
+    <div class="cd-col">
+      <div class="cd-col-head"><span>${titulo}</span><strong class="${clase}">${usd(total)}</strong></div>
+      ${lista.length ? `${porCat(lista)}<ul class="cd-lista">${filas(lista, clase)}</ul>` : `<p class="muted cd-vacio">${vacio}</p>`}
+    </div>`;
+  panel.innerHTML = `
+    <div class="cd-head">
+      <strong>${fechaLarga(estado.dia)[0].toUpperCase() + fechaLarga(estado.dia).slice(1)}</strong>
+      <span class="cd-bal">Balance <b class="${bal >= 0 ? 'cal-v' : 'cal-r'}">${usd(Math.abs(bal))}</b></span>
+      <button type="button" class="icono cd-cerrar" title="Cerrar">✕</button>
+    </div>
+    ${movs.length ? `<div class="cd-cols">
+      ${col('🟢 Entró', ing, tIng, 'cal-v', 'No entró dinero este día.')}
+      ${col('🔴 Salió', egr, tEgr, 'cal-r', 'No gastaste nada este día. 🙌')}
+    </div>` : '<p class="muted cd-vacio">No hay movimientos este día.</p>'}
+    <button type="button" class="btn btn-sec btn-sm cd-agregar">+ Registrar en este día</button>`;
+  panel.hidden = false;
+  panel.querySelector('.cd-cerrar').addEventListener('click', () => { estado.dia = null; pintar(); });
+  panel.querySelectorAll('.cd-foto').forEach((b) => b.addEventListener('click', () => {
+    const g = movs.find((x) => x.id === Number(b.closest('li').dataset.id));
+    if (g) abrirVisor(g);
+  }));
+  panel.querySelector('.cd-agregar').addEventListener('click', () => {
+    form.fecha.value = estado.dia;
+    $('#card-form').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    form.descripcion.focus({ preventScroll: true });
+  });
+}
+
 function pintarCategorias() {
   const base = estado.dia ? estado.movs.filter((g) => g.fecha === estado.dia) : delMes();
   const egresos = base.filter((g) => tipoDe(g) === 'egreso');
@@ -1005,6 +1056,7 @@ function pintar() {
   $('#exportar').href = `/api/gastos.csv?mes=${estado.mes}`;
   pintarResumen();
   pintarCalendario();
+  pintarDetalleDia();
   pintarCategorias();
   pintarPareto();
   pintarTendencia();
