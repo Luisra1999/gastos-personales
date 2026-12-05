@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { join, extname, normalize } from 'node:path';
 import { CATEGORIAS_POR_TIPO, METODOS, hoyEn, validarGasto, convertir, aCsv, validarFactura, FACTURAS_POR_MOVIMIENTO,
   validarMeta, validarAporte, convertirAporte,
-  validarTrading, convertirTrading, gastoDeTrading, saldoTrading, validarPresupuesto } from './logic.js';
+  validarTrading, convertirTrading, gastoDeTrading, saldoTrading, validarPresupuesto, validarAjustes } from './logic.js';
 
 export { hoyEn, validarGasto, convertir } from './logic.js';
 
@@ -136,6 +136,14 @@ export function crearApp({ store, tasas, tasasEur, auth, publicDir, zona = 'Amer
       const m = store.marcarSaldoInicial(Number(mt[1]));
       if (!m) return enviar(res, 404, { error: 'Depósito no encontrado' });
       return enviar(res, 200, m);
+    }
+
+    // ----- Ajustes -----
+    if (ruta === '/api/ajustes' && metodo === 'GET') return enviar(res, 200, store.ajustes());
+    if (ruta === '/api/ajustes' && metodo === 'PUT') {
+      const cambios = validarAjustes(await leerJson(req), store.ajustes(), hoyEn(zona));
+      if (cambios.errores.length) return enviar(res, 400, { error: cambios.errores.join('. ') });
+      return enviar(res, 200, store.cambiarAjustes(cambios));
     }
 
     // ----- Presupuestos -----

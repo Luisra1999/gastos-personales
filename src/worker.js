@@ -5,7 +5,7 @@ import { CATEGORIAS_POR_TIPO, METODOS, SCHEMA, MIGRACIONES, esErrorColumnaDuplic
   validarFactura, adjuntarFacturas, base64ABytes, FACTURAS_POR_MOVIMIENTO,
   validarMeta, validarAporte, convertirAporte, SQL_METAS, SQL_APORTES,
   validarTrading, convertirTrading, gastoDeTrading, saldoTrading, SQL_TRADING, marcarTrading,
-  validarPresupuesto, SQL_PRESUPUESTOS } from './logic.js';
+  validarPresupuesto, SQL_PRESUPUESTOS, validarAjustes, leerAjustes, SQL_AJUSTES } from './logic.js';
 
 const COOKIE = 'gastos_sesion';
 const DURACION_S = 60 * 60 * 24 * 30;
@@ -238,6 +238,20 @@ async function manejarApi(request, env, fetchFn) {
     if (m.gasto_id) ops.push(db.prepare('DELETE FROM facturas WHERE gasto_id = ?').bind(m.gasto_id), db.prepare('DELETE FROM gastos WHERE id = ?').bind(m.gasto_id));
     await db.batch(ops);
     return json(200, { ok: true });
+  }
+
+  // ----- Ajustes -----
+  const ajustes = async () => leerAjustes((await db.prepare(SQL_AJUSTES).all()).results);
+  if (ruta === '/api/ajustes' && metodo === 'GET') return json(200, await ajustes());
+  if (ruta === '/api/ajustes' && metodo === 'PUT') {
+    const { errores, guardar, borrar } = validarAjustes(await leerJson(request), await ajustes(), hoyEn(zona));
+    if (errores.length) return json(400, { error: errores.join('. ') });
+    const stmts = [
+      ...Object.entries(guardar).map(([k, v]) => db.prepare('INSERT INTO ajustes (clave, valor) VALUES (?, ?) ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor').bind(k, v)),
+      ...borrar.map((k) => db.prepare('DELETE FROM ajustes WHERE clave = ?').bind(k)),
+    ];
+    if (stmts.length) await db.batch(stmts);
+    return json(200, await ajustes());
   }
 
   // ----- Presupuestos -----

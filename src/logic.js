@@ -79,11 +79,44 @@ export const SCHEMA = [
     gasto_id INTEGER,
     creado_en TEXT NOT NULL DEFAULT (datetime('now'))
   )`,
+  `CREATE TABLE IF NOT EXISTS ajustes (
+    clave TEXT PRIMARY KEY,
+    valor TEXT NOT NULL
+  )`,
   `CREATE TABLE IF NOT EXISTS presupuestos (
     categoria TEXT PRIMARY KEY,
     limite_usd REAL NOT NULL CHECK (limite_usd > 0)
   )`,
 ];
+
+// ---------- Ajustes (meta mensual de ahorro) ----------
+export const SQL_AJUSTES = 'SELECT clave, valor FROM ajustes';
+
+// Convierte las filas clave/valor en el objeto que ve la app.
+export function leerAjustes(filas) {
+  const m = Object.fromEntries(filas.map((f) => [f.clave, f.valor]));
+  const meta = Number(m.ahorro_mensual_usd);
+  return { ahorro_mensual_usd: meta > 0 ? meta : null, ahorro_desde: meta > 0 ? (m.ahorro_desde || null) : null };
+}
+
+// Devuelve las claves a guardar y las que hay que borrar. Monto vacío o 0 quita la meta.
+// ahorro_desde (AAAA-MM) marca desde qué mes cuentan los logros; se fija la primera vez.
+export function validarAjustes(b, actuales, hoy) {
+  const errores = [];
+  const guardar = {};
+  const borrar = [];
+  const crudo = b.ahorro_mensual_usd;
+  const monto = crudo === null || crudo === '' || crudo === undefined ? 0 : r2(parsearMonto(crudo));
+  if (!(monto >= 0) || Number.isNaN(monto)) errores.push('La meta mensual debe ser un monto válido');
+  else if (monto === 0) borrar.push('ahorro_mensual_usd', 'ahorro_desde');
+  else {
+    guardar.ahorro_mensual_usd = String(monto);
+    let desde = b.ahorro_desde ? String(b.ahorro_desde).slice(0, 7) : (actuales.ahorro_desde || hoy.slice(0, 7));
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(desde) || desde > hoy.slice(0, 7)) errores.push('El mes de inicio no es válido');
+    guardar.ahorro_desde = desde;
+  }
+  return { errores, guardar, borrar };
+}
 
 // ---------- Presupuestos ----------
 // Un límite mensual en USD por categoría de egreso, o 'Total' para todo el gasto del mes.

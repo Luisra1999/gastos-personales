@@ -257,3 +257,16 @@ test('presupuestos: crear, actualizar, listar y borrar', async () => {
   assert.equal((await fetch(ctx.base + '/api/presupuestos/Comida', { method: 'DELETE' })).status, 200);
   assert.equal((await fetch(ctx.base + '/api/presupuestos/Comida', { method: 'DELETE' })).status, 404);
 });
+
+test('ajustes: meta mensual de ahorro', async () => {
+  const put = (cuerpo) => fetch(ctx.base + '/api/ajustes', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(cuerpo) });
+  assert.deepEqual(await (await fetch(ctx.base + '/api/ajustes')).json(), { ahorro_mensual_usd: null, ahorro_desde: null });
+  const r = await (await put({ ahorro_mensual_usd: '150' })).json();
+  assert.equal(r.ahorro_mensual_usd, 150);
+  assert.match(r.ahorro_desde, /^\d{4}-\d{2}$/);
+  const r2 = await (await put({ ahorro_mensual_usd: '200,50' })).json();
+  assert.equal(r2.ahorro_mensual_usd, 200.5);
+  assert.equal(r2.ahorro_desde, r.ahorro_desde, 'el mes de inicio no cambia al editar el monto');
+  assert.equal((await put({ ahorro_mensual_usd: 100, ahorro_desde: '2999-01' })).status, 400);
+  assert.deepEqual(await (await put({ ahorro_mensual_usd: 0 })).json(), { ahorro_mensual_usd: null, ahorro_desde: null });
+});

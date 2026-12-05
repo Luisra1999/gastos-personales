@@ -135,3 +135,11 @@ test('worker: presupuestos', async () => {
   assert.equal((await llamar('/api/presupuestos/' + encodeURIComponent('Diezmos y ofrendas'), { method: 'DELETE' })).status, 200);
   assert.equal((await llamar('/api/presupuestos/Comida', { method: 'DELETE' })).status, 404);
 });
+
+test('worker: ajustes de meta mensual', async () => {
+  const put = (cuerpo) => llamar('/api/ajustes', { method: 'PUT', body: JSON.stringify(cuerpo) });
+  const r = await (await put({ ahorro_mensual_usd: '150', ahorro_desde: '2026-10' })).json();
+  assert.deepEqual(r, { ahorro_mensual_usd: 150, ahorro_desde: '2026-10' });
+  assert.deepEqual(await (await llamar('/api/ajustes')).json(), r);
+  assert.deepEqual(await (await put({ ahorro_mensual_usd: '' })).json(), { ahorro_mensual_usd: null, ahorro_desde: null });
+});
