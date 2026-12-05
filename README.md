@@ -12,7 +12,7 @@ App personal para registrar tus **ingresos y egresos** en **dólares o bolívare
 - **Vista Pareto 80/20**: qué pocas categorías o gastos se llevan el 80% de tu dinero (sin contar diezmos y ofrendas).
 - **Cuenta de trading**: los depósitos cuentan como egreso y los retiros como ingreso; ganancias y pérdidas solo mueven el saldo de la cuenta. Saldo, resultado acumulado y del mes, % recuperado y gráfico de evolución.
 - **Presupuestos**: límite mensual por categoría o total, vista por mes o quincena (1–15 / 16–fin), cuánto te queda por día y aviso al registrar un gasto que se acerca o pasa del límite.
-- **Meta mensual de ahorro con logros**: cuánto apartar cada mes, medalla por cada mes cumplido, racha de meses seguidos e insignias.
+- **Meta mensual de ahorro con logros**: cuánto te debe quedar a favor cada mes (se mide solo con el balance del mes), medalla por cada mes cumplido, racha de meses seguidos e insignias.
 - **Ahorros**: metas con barra de progreso, aportes y retiros en $ o Bs., y cuánto apartar al mes para llegar a tiempo.
 - **Palabra del día**: versículos sobre la buena administración del dinero (Reina-Valera 1909) y recordatorio del diezmo del mes.
 - Convierte automáticamente a USD y Bs con la tasa BCV vigente (y guarda la tasa usada en cada gasto).

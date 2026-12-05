@@ -686,8 +686,9 @@ async function cargarAjustes() {
   pintarMetaMensual();
 }
 
-// Lo apartado (aportes menos retiros) en un mes AAAA-MM.
-const apartadoEn = (mes) => estado.aportes.filter((a) => a.fecha.slice(0, 7) === mes).reduce((s, a) => s + a.monto_usd, 0);
+// Lo ahorrado en un mes AAAA-MM = su balance (ingresos − egresos), el mismo de "Balance del mes".
+const apartadoEn = (mes) => estado.movs.filter((g) => g.fecha.slice(0, 7) === mes)
+  .reduce((s, g) => s + (tipoDe(g) === 'ingreso' ? g.monto_usd : -g.monto_usd), 0);
 
 function mesesEntre(desde, hasta) {
   const r = [];
@@ -700,7 +701,9 @@ function calcularLogros() {
   const meta = estado.ajustes?.ahorro_mensual_usd;
   if (!meta) return null;
   const mesHoy = estado.hoy.slice(0, 7);
-  const meses = mesesEntre(estado.ajustes.ahorro_desde || mesHoy, mesHoy).map((m) => {
+  const primerMov = estado.movs.reduce((min, g) => (g.fecha < min ? g.fecha : min), mesHoy).slice(0, 7);
+  const desde = [estado.ajustes.ahorro_desde || mesHoy, primerMov].sort()[0];
+  const meses = mesesEntre(desde, mesHoy).map((m) => {
     const ap = apartadoEn(m);
     return { mes: m, apartado: ap, cumplido: ap >= meta - 0.005, enCurso: m === mesHoy };
   });
@@ -714,16 +717,16 @@ function calcularLogros() {
   let mejor = 0, corrida = 0;
   for (const m of meses) { corrida = m.cumplido ? corrida + 1 : 0; mejor = Math.max(mejor, corrida); }
   const logros = meses.filter((m) => m.cumplido).length;
-  const totalAhorrado = estado.metas.reduce((s, m) => s + m.ahorrado, 0);
+  const totalAhorrado = meses.reduce((s, m) => s + Math.max(0, m.apartado), 0);
   const insignias = [
     { icono: '🥉', nombre: 'Primer logro', desc: 'Cumple tu meta un mes', ok: logros >= 1 },
     { icono: '🥈', nombre: 'Constante', desc: '3 meses seguidos', ok: mejor >= 3 },
     { icono: '🥇', nombre: 'Medio año', desc: '6 meses seguidos', ok: mejor >= 6 },
     { icono: '👑', nombre: 'Mayordomo fiel', desc: '12 meses seguidos', ok: mejor >= 12 },
-    { icono: '💪', nombre: 'Doble esfuerzo', desc: `Aparta ${usd(meta * 2)} en un mes`, ok: meses.some((m) => m.apartado >= meta * 2 - 0.005) },
-    { icono: '💎', nombre: 'Primeros $1.000', desc: 'Junta $1.000 ahorrados', ok: totalAhorrado >= 1000 },
+    { icono: '💪', nombre: 'Doble esfuerzo', desc: `Ahorra ${usd(meta * 2)} en un mes`, ok: meses.some((m) => m.apartado >= meta * 2 - 0.005) },
+    { icono: '💎', nombre: 'Primeros $1.000', desc: 'Suma $1.000 de balance a favor', ok: totalAhorrado >= 1000 },
   ];
-  return { meta, meses, racha, mejor, logros, insignias };
+  return { meta, meses, racha, mejor, logros, insignias, desde };
 }
 
 function pintarMetaMensual() {
@@ -732,7 +735,7 @@ function pintarMetaMensual() {
   if (!L) {
     cont.innerHTML = `
       <div class="mm-vacia">
-        <span>🏆 <strong>Meta mensual de ahorro</strong><br><span class="muted">Decide cuánto apartar cada mes y gana un logro cada vez que lo cumplas.</span></span>
+        <span>🏆 <strong>Meta mensual de ahorro</strong><br><span class="muted">Decide cuánto quieres que te quede a favor cada mes (tu balance) y gana un logro cada vez que lo cumplas.</span></span>
         <button type="button" class="btn btn-primary btn-sm mm-editar">Poner meta</button>
       </div>`;
     cont.querySelector('.mm-editar').addEventListener('click', editarMetaMensual);
@@ -744,20 +747,22 @@ function pintarMetaMensual() {
   const cumplido = ap >= L.meta - 0.005;
   const esActual = mes === estado.hoy.slice(0, 7);
   const futuro = mes > estado.hoy.slice(0, 7);
-  const antes = mes < (estado.ajustes.ahorro_desde || mes);
+  const antes = mes < L.desde;
   let info;
-  if (cumplido) info = `🏅 <strong>¡Logro de ${MESES[Number(mes.slice(5)) - 1]} desbloqueado!</strong>${ap > L.meta + 0.005 ? ` Apartaste ${usd(ap - L.meta)} de más.` : ''}`;
+  if (cumplido) info = `🏅 <strong>¡Logro de ${MESES[Number(mes.slice(5)) - 1]} desbloqueado!</strong>${ap > L.meta + 0.005 ? ` Ahorraste ${usd(ap - L.meta)} de más.` : ''}`;
   else if (esActual) {
     const ultimo = new Date(Number(mes.slice(0, 4)), Number(mes.slice(5)), 0).getDate();
     const quedan = ultimo - Number(estado.hoy.slice(8)) + 1;
-    info = `Te faltan <strong>${usd(L.meta - ap)}</strong> · quedan ${quedan} ${quedan === 1 ? 'día' : 'días'} para ganar el logro`;
+    info = ap < 0
+      ? `Vas en negativo: gastaste ${usd(-ap)} más de lo que ganaste. Necesitas <strong>${usd(L.meta - ap)}</strong> a favor en ${quedan} ${quedan === 1 ? 'día' : 'días'}.`
+      : `Te faltan <strong>${usd(L.meta - ap)}</strong> · quedan ${quedan} ${quedan === 1 ? 'día' : 'días'} para ganar el logro`;
   } else if (futuro) info = 'Este mes todavía no empieza.';
-  else if (antes) info = 'Tu meta mensual empezó después de este mes.';
+  else if (antes) info = 'No hay movimientos registrados antes de este mes.';
   else info = `Este mes no se cumplió: faltaron <strong>${usd(L.meta - ap)}</strong>.`;
 
   const tira = L.meses.slice(-12).map((m) => {
     const clase = m.cumplido ? 'ok' : m.enCurso ? 'curso' : 'no';
-    const ico = m.cumplido ? '🏅' : m.enCurso ? `${Math.min(99, Math.floor((m.apartado / L.meta) * 100))}%` : '·';
+    const ico = m.cumplido ? '🏅' : m.enCurso ? `${Math.max(0, Math.min(99, Math.floor((m.apartado / L.meta) * 100)))}%` : '·';
     return `<button type="button" class="mm-mes ${clase}${m.mes === mes ? ' sel' : ''}" data-mes="${m.mes}" title="${nombreMes(m.mes)}: ${usd(m.apartado)} de ${usd(L.meta)}">
       <span class="mm-ico">${ico}</span><span class="mm-lbl">${cap(MESES_CORTOS[Number(m.mes.slice(5)) - 1])}</span></button>`;
   }).join('');
@@ -770,10 +775,11 @@ function pintarMetaMensual() {
         <span>🏅 <strong>${L.logros}</strong> ${L.logros === 1 ? 'logro' : 'logros'}</span>
       </span>
     </div>
-    <div class="mm-cifras"><strong>${usd(Math.max(0, ap))}</strong><span class="muted">de ${usd(L.meta)} en ${nombreMes(mes)} · ${fmt(Math.min(pct, 999), 0)}%</span></div>
+    <div class="mm-cifras"><strong class="${ap < 0 ? 'neg' : ''}">${usd(Math.abs(ap))}</strong><span class="muted">de ${usd(L.meta)} en ${nombreMes(mes)} · ${fmt(Math.min(pct, 999), 0)}%</span></div>
     <div class="meta-pista mm-pista" role="progressbar" aria-valuenow="${Math.round(Math.min(100, pct))}" aria-valuemin="0" aria-valuemax="100" aria-label="Meta mensual de ahorro">
       <div class="meta-barra${cumplido ? ' dorada' : ''}" style="width:${Math.min(100, pct)}%"></div></div>
     <p class="meta-info">${info}</p>
+    <p class="mm-nota">Se calcula solo con tu <b>balance del mes</b>: lo que ganaste menos lo que gastaste.</p>
     <div class="mm-tira" aria-label="Logros por mes">${tira}</div>
     <div class="mm-insignias">${L.insignias.map((i) => `
       <span class="mm-ins${i.ok ? ' ok' : ''}" title="${esc(i.desc)}"><span class="mm-ins-ico">${i.ok ? i.icono : '🔒'}</span>
@@ -959,12 +965,9 @@ formAporte.addEventListener('submit', async (e) => {
   const { meta, tipo } = estado.aporteDe;
   const datos = { ...Object.fromEntries(new FormData(formAporte)), tipo };
   try {
-    const mesAp = (datos.fecha || estado.hoy).slice(0, 7);
-    const apAntes = apartadoEn(mesAp);
     await api(`/api/metas/${meta.id}/aportes`, { method: 'POST', body: JSON.stringify(datos) });
     $('#dlg-aporte').close();
     await cargarAhorros();
-    celebrarSiLogro(mesAp, apAntes);
   } catch (ex) {
     const err = $('#aporte-error');
     err.textContent = ex.message;
@@ -1388,6 +1391,8 @@ form.addEventListener('submit', async (e) => {
     return;
   }
   try {
+    const mesMov = (datos.fecha || estado.hoy).slice(0, 7);
+    const balAntes = apartadoEn(mesMov);
     const mov = estado.editando
       ? await api(`/api/gastos/${estado.editando}`, { method: 'PUT', body: JSON.stringify(datos) })
       : await api('/api/gastos', { method: 'POST', body: JSON.stringify(datos) });
@@ -1402,6 +1407,7 @@ form.addEventListener('submit', async (e) => {
     limpiarForm();
     await cargarMovimientos();
     avisoPresupuesto(mov);
+    celebrarSiLogro(mesMov, balAntes);
   } catch (ex) {
     aviso(`No se pudo guardar: ${ex.message}`);
   } finally {
