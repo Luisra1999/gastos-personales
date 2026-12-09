@@ -7,6 +7,10 @@
   <title>Mis Finanzas · BCV</title>
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Mis Finanzas">
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
@@ -70,6 +74,7 @@
       <button type="button" class="btn-chip" id="mes-hoy">Hoy</button>
       <div class="acciones-top">
         <a id="exportar" class="btn-link" href="/api/gastos.csv">Exportar CSV</a>
+        <button type="button" id="btn-instalar" class="btn btn-primary btn-sm" hidden>📲 Instalar app</button>
         <button type="button" id="btn-logout" class="btn-link" hidden>Salir</button>
       </div>
     </nav>

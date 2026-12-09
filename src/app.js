@@ -14,6 +14,7 @@ const TIPOS = {
   '.svg': 'image/svg+xml',
   '.webmanifest': 'application/manifest+json',
   '.json': 'application/json; charset=utf-8',
+  '.png': 'image/png',
 };
 
 function enviar(res, status, cuerpo, headers = {}) {

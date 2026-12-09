@@ -1474,3 +1474,20 @@ async function iniciar() {
     $('#app').hidden = false;
   }
 })();
+
+// App instalable en el teléfono (PWA).
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+let promptInstalar = null;
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  promptInstalar = e;
+  $('#btn-instalar').hidden = false;
+});
+$('#btn-instalar').addEventListener('click', async () => {
+  if (!promptInstalar) return;
+  promptInstalar.prompt();
+  await promptInstalar.userChoice.catch(() => {});
+  promptInstalar = null;
+  $('#btn-instalar').hidden = true;
+});
+window.addEventListener('appinstalled', () => { $('#btn-instalar').hidden = true; });
